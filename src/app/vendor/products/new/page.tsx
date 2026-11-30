@@ -3,6 +3,7 @@ import { redirect } from "next/navigation"
 
 import { ProductForm } from "@/components/vendor/product-form"
 import { createSupabaseServerClient } from "@/lib/supabase-server"
+import { parseVendorCategories } from "@/lib/vendor-categories"
 
 export default async function NewProductPage() {
   const supabase = await createSupabaseServerClient()
@@ -47,6 +48,11 @@ export default async function NewProductPage() {
     redirect("/vendor/products")
   }
 
+  const { data: referenceRows, error: referenceError } = await supabase.rpc(
+    "get_vendor_option_reference_data"
+  )
+  const categoryOptions = referenceError ? null : parseVendorCategories(referenceRows)
+
   return (
     <div className="space-y-6">
       <Link
@@ -56,7 +62,11 @@ export default async function NewProductPage() {
         ← Back to Products
       </Link>
       <h1 className="text-2xl font-semibold text-zinc-900">Add New Product</h1>
-      <ProductForm vendorId={vendor.id} onSuccess={handleSuccess} />
+      <ProductForm
+        vendorId={vendor.id}
+        onSuccess={handleSuccess}
+        categoryOptions={categoryOptions}
+      />
     </div>
   )
 }

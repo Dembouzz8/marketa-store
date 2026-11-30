@@ -9,6 +9,7 @@ import {
   type VariantPublicationState,
 } from "@/components/vendor/variant-publication-panel"
 import { createSupabaseServerClient } from "@/lib/supabase-server"
+import { parseVendorCategories } from "@/lib/vendor-categories"
 import type { ProductVariant, VendorProduct } from "@/types"
 
 function getPublicationState(
@@ -100,9 +101,7 @@ export default async function EditProductPage({
         .eq("product_id", product.id)
         .eq("vendor_id", vendor.id)
         .order("created_at", { ascending: true }),
-      shouldLoadUniversalOptions
-        ? supabase.rpc("get_vendor_option_reference_data")
-        : Promise.resolve({ data: null, error: null }),
+      supabase.rpc("get_vendor_option_reference_data"),
       shouldLoadUniversalOptions
         ? supabase.rpc("get_vendor_product_option_configuration", {
             p_product_id: product.id,
@@ -111,6 +110,9 @@ export default async function EditProductPage({
     ])
 
   const variants = (variantsResponse.data ?? []) as ProductVariant[]
+  const categoryOptions = referenceResponse.error
+    ? null
+    : parseVendorCategories(referenceResponse.data)
   const isVariantProduct = product.variant_mode !== "none"
   const publicationUiEnabled =
     process.env.VARIANT_PUBLICATION_UI_ENABLED === "true"
@@ -138,6 +140,7 @@ export default async function EditProductPage({
         product={product}
         vendorId={vendor.id}
         onSuccess={handleSuccess}
+        categoryOptions={categoryOptions}
       />
       {isVariantProduct ? (
         <VariantPublicationPanel

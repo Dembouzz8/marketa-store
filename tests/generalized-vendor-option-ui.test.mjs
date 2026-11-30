@@ -128,8 +128,11 @@ test("JSONB reference and configuration payloads are validated field by field", 
   assert.doesNotMatch(manager, /:\s*any\b|as\s+any\b|<any>/)
 })
 
-test("canonical categories and templates come only from reference data", () => {
-  assert.match(manager, /referenceData\.categories\.map/)
+test("approved templates follow the saved product category and active reference data", () => {
+  assert.match(manager, /resolveVendorCategoryCode\(/)
+  assert.match(manager, /category: product\.category/)
+  assert.match(manager, /category_code: configuration\?\.category_code \?\? product\.category_code/)
+  assert.doesNotMatch(manager, /setCategoryCode|categories\[0\]/)
   assert.match(manager, /referenceData\?\.templates/)
   assert.match(manager, /template\.category_code === categoryCode/)
   assert.match(manager, /optionByCode\.get\(template\.option_code\)/)

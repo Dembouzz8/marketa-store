@@ -14,28 +14,22 @@ import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { toast } from "@/components/ui/use-toast"
 import { createSupabaseBrowserClient } from "@/lib/supabase-browser"
+import { categoryMatchesSlug } from "@/lib/storefront"
 import { cn } from "@/lib/utils"
-import type { VendorProduct } from "@/types"
+import { resolveVendorCategoryCode } from "@/lib/vendor-categories"
+import type { VendorOptionCategory, VendorProduct } from "@/types"
 
 interface ProductFormProps {
   product?: VendorProduct
   vendorId: string
   onSuccess: () => Promise<void>
+  categoryOptions: VendorOptionCategory[] | null
 }
 
 type FormErrors = Partial<
-  Record<"name" | "price" | "stock" | "images" | "form", string>
+  Record<"name" | "price" | "stock" | "category" | "images" | "form", string>
 >
-
-const categories = [
-  "Fashion",
-  "Electronics",
-  "Food & Drinks",
-  "Beauty",
-  "Home & Living",
-  "Sports",
-  "Others",
-]
+const LEGACY_CATEGORY = "__legacy__"
 
 const MAX_IMAGE_SIZE_BYTES = 5 * 1024 * 1024
 const MAX_PRODUCT_IMAGES = 6
@@ -71,7 +65,12 @@ type ProductImageItem =
       previewUrl: string
     }
 
-export function ProductForm({ product, vendorId, onSuccess }: ProductFormProps) {
+export function ProductForm({
+  product,
+  vendorId,
+  onSuccess,
+  categoryOptions,
+}: ProductFormProps) {
   const supabase = useMemo(() => createSupabaseBrowserClient(), [])
   const isVariantProduct = Boolean(
     product?.variant_mode && product.variant_mode !== "none"
@@ -85,7 +84,24 @@ export function ProductForm({ product, vendorId, onSuccess }: ProductFormProps) 
     product ? String(Number(product.price)) : ""
   )
   const [stock, setStock] = useState(product ? String(product.stock) : "")
-  const [category, setCategory] = useState(product?.category ?? categories[0])
+  const initialCategoryCode = product
+    ? resolveVendorCategoryCode(product, categoryOptions ?? [])
+    : null
+  const initialCategorySelection =
+    initialCategoryCode ?? (product ? LEGACY_CATEGORY : "")
+  const [categorySelection, setCategorySelection] = useState(
+    initialCategorySelection
+  )
+  const categoryLocked = Boolean(product?.category_code || product?.variant_mode === "options")
+  const selectedCategory = categoryOptions?.find(
+    (option) => option.code === categorySelection
+  )
+  const categoryChanged = categorySelection !== initialCategorySelection
+  const categoryLabelMismatch = Boolean(
+    product?.category_code &&
+      product.category &&
+      !categoryMatchesSlug(product.category, product.category_code)
+  )
   const [isActive, setIsActive] = useState(product?.is_active ?? false)
   const [imageItems, setImageItems] = useState<ProductImageItem[]>(() =>
     (product?.images ?? []).map((url, index) => ({
@@ -123,6 +139,12 @@ export function ProductForm({ product, vendorId, onSuccess }: ProductFormProps) 
       (!stock || !Number.isFinite(numericStock) || numericStock < 0)
     ) {
       nextErrors.stock = "Stock must be zero or greater."
+    }
+    if (
+      (!product || categoryChanged) &&
+      (!selectedCategory || categoryLocked)
+    ) {
+      nextErrors.category = "Select an available catalogue category."
     }
     if (imageItems.length > MAX_PRODUCT_IMAGES) {
       nextErrors.images = "You can upload a maximum of 6 images."
@@ -259,7 +281,9 @@ export function ProductForm({ product, vendorId, onSuccess }: ProductFormProps) 
           name: name.trim(),
           description: description.trim() || null,
           price: Number(price),
-          category,
+          ...(!product || categoryChanged
+            ? { category: selectedCategory!.name }
+            : {}),
           images: imageUrls,
           ...(isVariantProduct
             ? {}
@@ -385,22 +409,50 @@ export function ProductForm({ product, vendorId, onSuccess }: ProductFormProps) 
           )}
         </label>
 
-        <label>
+        <div>
           <span className="mb-2 block text-sm font-medium text-zinc-700">
             Category
           </span>
-          <select
-            value={category}
-            onChange={(event) => setCategory(event.target.value)}
-            className="h-11 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-zinc-900 outline-none focus:border-amber-500"
-          >
-            {categories.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </select>
-        </label>
+          {categoryLocked ? (
+            <div className="flex min-h-11 items-center rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm text-zinc-700">
+              {selectedCategory?.name ?? product?.category ?? "Unknown category"}
+            </div>
+          ) : (
+            <select
+              id="product-category"
+              aria-label="Category"
+              value={categorySelection}
+              onChange={(event) => setCategorySelection(event.target.value)}
+              disabled={!categoryOptions}
+              className="h-11 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-zinc-900 outline-none focus:border-amber-500 disabled:bg-zinc-100"
+            >
+              <option value="" disabled>Select a category</option>
+              {categorySelection === LEGACY_CATEGORY && product ? (
+                <option value={LEGACY_CATEGORY}>
+                  {product.category ?? "Unclassified"} (legacy; unchanged)
+                </option>
+              ) : null}
+              {categoryOptions?.map((option) => (
+                <option key={option.code} value={option.code}>
+                  {option.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {!categoryOptions && !categoryLocked ? (
+            <p className="mt-1 text-xs text-amber-700">
+              Catalogue categories could not be loaded. Existing category is preserved; new products cannot be created.
+            </p>
+          ) : null}
+          {categoryLabelMismatch ? (
+            <p className="mt-1 text-xs text-amber-700">
+              This product has an existing category mismatch. Its saved catalogue label has not been changed.
+            </p>
+          ) : null}
+          {errors.category ? (
+            <p className="mt-1 text-xs text-red-500">{errors.category}</p>
+          ) : null}
+        </div>
 
         <label>
           <span className="mb-2 block text-sm font-medium text-zinc-700">

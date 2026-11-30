@@ -16,6 +16,7 @@ import {
 import { Input } from "@/components/ui/input"
 import { createSupabaseBrowserClient } from "@/lib/supabase-browser"
 import { cn } from "@/lib/utils"
+import { resolveVendorCategoryCode } from "@/lib/vendor-categories"
 import type {
   ProductOptionValueKind,
   VendorOptionCategory,
@@ -449,9 +450,6 @@ export function ProductOptionsManager({
         }
       : null
   )
-  const initialCategory =
-    parsedConfiguration?.category_code ?? parsedReference?.categories[0]?.code ?? ""
-  const [categoryCode, setCategoryCode] = useState(initialCategory)
   const [configurationConfirmed, setConfigurationConfirmed] = useState(false)
   const [newOptionCode, setNewOptionCode] = useState("")
   const [axisDisplayName, setAxisDisplayName] = useState("")
@@ -494,6 +492,14 @@ export function ProductOptionsManager({
     () => new Set(configuration?.axes.map((axis) => axis.option_code) ?? []),
     [configuration]
   )
+  const categoryCode =
+    resolveVendorCategoryCode(
+      {
+        category: product.category,
+        category_code: configuration?.category_code ?? product.category_code,
+      },
+      referenceData?.categories ?? []
+    ) ?? ""
   const categoryTemplates = useMemo(
     () =>
       (referenceData?.templates ?? []).filter(
@@ -569,9 +575,6 @@ export function ProductOptionsManager({
       }
       setReferenceData(nextReference)
       setConfiguration(nextConfiguration)
-      setCategoryCode(
-        nextConfiguration.category_code ?? nextReference.categories[0]?.code ?? ""
-      )
       setSelectedValues({})
       setEditingAxisId(null)
       setEditingValueId(null)
@@ -1079,26 +1082,19 @@ export function ProductOptionsManager({
             ) : null}
           </div>
 
-          <label className="block">
+          <div>
             <span className="mb-2 block text-sm font-medium text-zinc-700">
-              Canonical category
+              Product category
             </span>
-            <select
-              value={categoryCode}
-              onChange={(event) => {
-                setCategoryCode(event.target.value)
-                setConfigurationConfirmed(false)
-              }}
-              disabled={!eligibleByVisibleState || Boolean(pendingOperation)}
-              className="h-11 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm text-zinc-900 outline-none focus:border-amber-500 disabled:bg-zinc-100"
-            >
-              {referenceData.categories.map((category) => (
-                <option key={category.code} value={category.code}>
-                  {category.name}
-                </option>
-              ))}
-            </select>
-          </label>
+            <div className="flex min-h-11 items-center rounded-lg border border-zinc-200 bg-zinc-50 px-3 text-sm text-zinc-700">
+              {categoryCode ? categoryName : product.category ?? "Unclassified"}
+            </div>
+            {!categoryCode ? (
+              <p className="mt-2 text-sm text-amber-800">
+                Select and save an active catalogue category in Product Details before configuring universal options.
+              </p>
+            ) : null}
+          </div>
 
           <div className="rounded-lg border border-zinc-200 p-4">
             <p className="text-sm font-medium text-zinc-900">
