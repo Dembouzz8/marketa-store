@@ -10,6 +10,7 @@ import {
   getVariantValueAvailability,
   reconcileVariantSelection,
   resolveSelectedVariant,
+  sortVariantValues,
   type VariantSelectionState,
 } from "@/lib/product-variant-selection"
 import { useCartStore } from "@/lib/store"
@@ -20,10 +21,12 @@ export function ProductVariantSelector({
   projection,
   product,
   cartEnabled,
+  checkoutEnabled,
 }: {
   projection: PublicProductVariantProjection | null
   product: StorefrontProduct
   cartEnabled: boolean
+  checkoutEnabled: boolean
 }) {
   const [selections, setSelections] = useState<VariantSelectionState>({})
   const [quantity, setQuantity] = useState(1)
@@ -46,7 +49,9 @@ export function ProductVariantSelector({
     const result = item ? addItem(item) : "invalid"
     setCartNotice(
       result === "applied"
-        ? "Added to cart. Variant checkout is not available yet."
+        ? checkoutEnabled
+          ? "Added to cart."
+          : "Added to cart. Variant checkout is currently unavailable."
         : result === "invalid"
           ? "This combination is unavailable or your cart already has the available stock."
           : "Your saved cart is not ready for safe changes yet."
@@ -71,22 +76,8 @@ export function ProductVariantSelector({
     )
   }
 
-  const availableCombinationCount = projection.combinations.filter(
-    (combination) => combination.stock > 0
-  ).length
-
   return (
-    <section className="space-y-5" aria-labelledby="product-options-heading">
-      <div>
-        <h2 id="product-options-heading" className="font-semibold text-zinc-900">
-          Choose your options
-        </h2>
-        <p className="mt-1 text-sm leading-6 text-zinc-600">
-          Select one value from each option. Only combinations created by the
-          vendor are shown as available.
-        </p>
-      </div>
-
+    <section className="space-y-5" aria-label="Product options">
       {projection.axes.map((axis) => {
         const selectable = getSelectableVariantValueIds(
           projection,
@@ -100,7 +91,7 @@ export function ProductVariantSelector({
               {axis.label}
             </legend>
             <div className="flex flex-wrap gap-2">
-              {axis.values.map((value) => {
+              {sortVariantValues(axis).map((value) => {
                 const isSelected = selections[axis.id] === value.id
                 const isAvailable = selectable.has(value.id)
                 const availability = getVariantValueAvailability(
@@ -160,23 +151,6 @@ export function ProductVariantSelector({
         )
       })}
 
-      <p
-        aria-live="polite"
-        data-selected-variant-id={selectedVariant?.variant_id}
-        className={cn(
-          "rounded-lg p-3 text-sm font-medium",
-          selectedVariant
-            ? "bg-emerald-50 text-emerald-700"
-            : "bg-zinc-100 text-zinc-700"
-        )}
-      >
-        {selectedVariant
-          ? `${selectedVariant.stock} available in this combination. Quantity is limited to ${selectedVariant.stock}.`
-          : availableCombinationCount > 0
-            ? "Complete your option selection to see exact availability."
-            : "All combinations are currently out of stock."}
-      </p>
-
       {cartEnabled ? (
         <div className="space-y-3">
           <div className="flex flex-wrap items-center gap-4">
@@ -213,9 +187,11 @@ export function ProductVariantSelector({
           >
             Add Selection to Cart
           </Button>
-          <p className="text-xs leading-5 text-zinc-500">
-            Variant checkout is not available yet.
-          </p>
+          {!checkoutEnabled && (
+            <p className="text-xs leading-5 text-zinc-500">
+              Variant checkout is currently unavailable.
+            </p>
+          )}
           {cartNotice && (
             <p role="status" className="text-sm text-zinc-700">
               {cartNotice}

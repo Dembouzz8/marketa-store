@@ -7,13 +7,14 @@ import { ProductCard } from "@/components/product-card"
 import { ProductGallery } from "@/components/product-gallery"
 import { Separator } from "@/components/ui/separator"
 import { isCustomerVariantCartEnabled } from "@/lib/customer-variant-cart-gate"
+import { isCustomerVariantCheckoutEnabled } from "@/lib/customer-variant-checkout-gate"
 import { getProductDetail, isProductId } from "@/lib/product-detail"
 import {
   categoryMatchesSlug,
   STORE_CATEGORIES,
   toCategorySlug,
 } from "@/lib/storefront"
-import { formatNaira } from "@/lib/utils"
+import { cn, formatNaira } from "@/lib/utils"
 import type { CatalogueProduct } from "@/types"
 
 export const dynamic = "force-dynamic"
@@ -31,6 +32,13 @@ export default async function ProductDetailPage({
 
   const { product, vendor } = detail.current
   const categoryName = getCanonicalCategoryName(product.category)
+  const variantCartEnabled = isCustomerVariantCartEnabled(
+    process.env.CUSTOMER_VARIANT_CART_ENABLED
+  )
+  const variantCheckoutEnabled = isCustomerVariantCheckoutEnabled(
+    process.env.CUSTOMER_VARIANT_CHECKOUT_ENABLED
+  )
+  const variantPurchasingEnabled = variantCartEnabled && variantCheckoutEnabled
 
   return (
     <main className="min-w-0 bg-white py-8 sm:py-12 lg:py-16">
@@ -89,9 +97,8 @@ export default async function ProductDetailPage({
             <ProductActions
               product={product}
               variantProjection={detail.variantProjection}
-              variantCartEnabled={isCustomerVariantCartEnabled(
-                process.env.CUSTOMER_VARIANT_CART_ENABLED
-              )}
+              variantCartEnabled={variantCartEnabled}
+              variantCheckoutEnabled={variantCheckoutEnabled}
             />
 
             <div className="grid gap-3 sm:grid-cols-2">
@@ -103,11 +110,16 @@ export default async function ProductDetailPage({
               </GuidanceCard>
             </div>
 
-            <div className="flex items-center gap-3 rounded-xl bg-emerald-50 p-4 text-sm text-emerald-700">
+            <div className={cn(
+              "flex items-center gap-3 rounded-xl p-4 text-sm",
+              product.variant_mode === "none" || variantPurchasingEnabled
+                ? "bg-emerald-50 text-emerald-700"
+                : "bg-amber-50 text-amber-900"
+            )}>
               <PackageCheck className="size-5 shrink-0" />
-              {product.variant_mode === "none"
+              {product.variant_mode === "none" || variantPurchasingEnabled
                 ? "Payment is completed through the existing secure checkout flow."
-                : "Variant selection is available for preview; purchasing is not yet enabled."}
+                : "Variant checkout is currently unavailable."}
             </div>
           </div>
         </div>

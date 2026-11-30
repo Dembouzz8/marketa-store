@@ -36,6 +36,7 @@ const {
   getVariantValueAvailability,
   reconcileVariantSelection,
   resolveSelectedVariant,
+  sortVariantValues,
 } = selectionModule
 const gateModule = await import(
   `data:text/javascript;base64,${Buffer.from(ts.transpileModule(gateSource, {
@@ -162,6 +163,29 @@ test("legacy one-axis selections resolve only explicit in-stock combinations", (
   const selected = reconcileVariantSelection(projection, {}, ids.axis1, ids.a1)
   assert.equal(resolveSelectedVariant(projection, selected)?.variant_id, ids.variant1)
   assert.equal(resolveSelectedVariant(projection, { [ids.axis1]: ids.a2 }), null)
+})
+
+test("size values use natural clothing and numeric order without inventing options", () => {
+  const sizeAxis = axis(ids.axis1, "Size", 1, [
+    ["1", "XL"], ["2", "M"], ["3", "XS"], ["4", "XXXL"],
+    ["5", "S"], ["6", "L"], ["7", "XXL"],
+  ])
+  assert.deepEqual(sortVariantValues(sizeAxis).map((value) => value.label), [
+    "XS", "S", "M", "L", "XL", "XXL", "XXXL",
+  ])
+  assert.deepEqual(sizeAxis.values.map((value) => value.label), [
+    "XL", "M", "XS", "XXXL", "S", "L", "XXL",
+  ])
+
+  const numeric = axis(ids.axis1, "Shoe Size", 1, [
+    ["1", "42"], ["2", "9"], ["3", "10"], ["4", "38"], ["5", "One Size"],
+  ])
+  assert.deepEqual(sortVariantValues(numeric).map((value) => value.label), [
+    "9", "10", "38", "42", "One Size",
+  ])
+  const colour = axis(ids.axis2, "Colour", 2, [["1", "White"], ["2", "Black"]])
+  assert.equal(sortVariantValues(colour), colour.values)
+  assert.match(selector, /sortVariantValues\(axis\)\.map/u)
 })
 
 test("legacy colour selections use the same explicit-combination authority", () => {
@@ -392,6 +416,33 @@ test("sold-out and nonexistent combinations remain unreachable", () => {
   )
 })
 
+test("sold-out values are disabled only for incompatible current selections", () => {
+  const projection = {
+    product_id: ids.product,
+    variant_mode: "size_colour",
+    axes: [
+      axis(ids.axis1, "Size", 1, [[ids.a1, "S"], [ids.a2, "M"]]),
+      axis(ids.axis2, "Colour", 2, [[ids.b1, "Black"], [ids.b2, "White"]]),
+    ],
+    combinations: [
+      combination(ids.variant1, 0, [[ids.axis1, ids.a1], [ids.axis2, ids.b1]]),
+      combination(ids.variant2, 3, [[ids.axis1, ids.a1], [ids.axis2, ids.b2]]),
+      combination(ids.variant3, 5, [[ids.axis1, ids.a2], [ids.axis2, ids.b1]]),
+      combination(ids.variant4, 0, [[ids.axis1, ids.a2], [ids.axis2, ids.b2]]),
+    ],
+  }
+  assert.deepEqual([...getSelectableVariantValueIds(projection, {}, ids.axis1)], [ids.a1, ids.a2])
+  assert.deepEqual([...getSelectableVariantValueIds(projection, { [ids.axis1]: ids.a1 }, ids.axis2)], [ids.b2])
+  assert.deepEqual([...getSelectableVariantValueIds(projection, { [ids.axis1]: ids.a2 }, ids.axis2)], [ids.b1])
+  assert.equal(getVariantValueAvailability(projection, { [ids.axis1]: ids.a1 }, ids.axis2, ids.b1), "out_of_stock")
+  assert.deepEqual(reconcileVariantSelection(projection, { [ids.axis1]: ids.a1 }, ids.axis2, ids.b1), { [ids.axis1]: ids.a1 })
+  const selected = reconcileVariantSelection(projection, { [ids.axis1]: ids.a1 }, ids.axis2, ids.b2)
+  assert.equal(resolveSelectedVariant(projection, selected)?.variant_id, ids.variant2)
+  assert.equal(resolveSelectedVariant(projection, { [ids.axis1]: ids.a1, [ids.axis2]: ids.b1 }), null)
+  assert.match(selector, /disabled=\{!isAvailable\}/u)
+  assert.match(selector, /cursor-not-allowed border-zinc-200 bg-zinc-100 text-zinc-400 line-through/u)
+})
+
 test("variant cards navigate for options and cannot use the ordinary cart action", () => {
   assert.match(card, /product\.variant_mode === "none" \? \(\s*<OrdinaryProductCardAction/u)
   assert.match(card, /Select Options/u)
@@ -441,14 +492,21 @@ test("selector is accessible, stock-aware, and cart action requires exact resolv
   assert.match(selector, /disabled=\{!isAvailable\}/u)
   assert.match(selector, /focus-visible:ring-2/u)
   assert.match(selector, /value\.swatch_hex/u)
-  assert.match(selector, /data-selected-variant-id=/u)
-  assert.match(selector, /Quantity is limited to/u)
+  assert.doesNotMatch(selector, /Choose your options|Select one value from each option|available in this combination|Quantity is limited to/u)
+  assert.doesNotMatch(selector, /data-selected-variant-id=/u)
+  assert.match(selector, /selectedQuantity = Math\.min\(quantity, selectedVariant\?\.stock \?\? 1, 99\)/u)
+  assert.match(selector, /selectedQuantity >= Math\.min\(selectedVariant\.stock, 99\)/u)
   assert.match(selector, /Variant purchasing coming soon/u)
   assert.match(selector, /<Button[\s\S]*?disabled/u)
   assert.match(selector, /disabled=\{!selectedVariant\}/u)
   assert.match(selector, /variantId: selectedVariant\.variant_id/u)
   assert.match(selector, /buildVariantCartItem/u)
   assert.match(selector, /cartEnabled \? \(/u)
+  assert.match(selector, /!checkoutEnabled && \(/u)
+  assert.match(selector, /checkoutEnabled\s*\? "Added to cart\."/u)
+  assert.match(detailPage, /process\.env\.CUSTOMER_VARIANT_CHECKOUT_ENABLED/u)
+  assert.match(detailPage, /variantCheckoutEnabled=\{variantCheckoutEnabled\}/u)
+  assert.doesNotMatch(detailPage, /purchasing is not yet enabled/u)
   assert.match(selector, /availability === "out_of_stock"/u)
   assert.doesNotMatch(selector, /Paystack|authorization_url/iu)
   assert.doesNotMatch(detailPage, /construct_trusted_checkout_order/u)
@@ -461,7 +519,8 @@ test("customer variant cart gate defaults OFF and is server-controlled", () => {
   }
   assert.equal(isCustomerVariantCartEnabled("true"), true)
   assert.match(detailPage, /process\.env\.CUSTOMER_VARIANT_CART_ENABLED/u)
-  assert.match(detailPage, /variantCartEnabled=\{isCustomerVariantCartEnabled/u)
+  assert.match(detailPage, /const variantCartEnabled = isCustomerVariantCartEnabled/u)
+  assert.match(detailPage, /variantCartEnabled=\{variantCartEnabled\}/u)
   assert.doesNotMatch(detailPage, /NEXT_PUBLIC_CUSTOMER_VARIANT_CART_ENABLED/u)
   assert.match(selector, /if \(!cartEnabled \|\| !projection \|\| !selectedVariant\) return/u)
 })

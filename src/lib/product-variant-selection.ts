@@ -1,6 +1,8 @@
 import type {
+  PublicProductVariantAxis,
   PublicProductVariantCombination,
   PublicProductVariantProjection,
+  PublicProductVariantValue,
 } from "@/types"
 
 export type VariantSelectionState = Record<string, string>
@@ -8,6 +10,42 @@ export type VariantValueAvailability =
   | "available"
   | "out_of_stock"
   | "unavailable"
+
+const sizeCollator = new Intl.Collator("en", { numeric: true, sensitivity: "base" })
+
+function clothingSizeRank(label: string): number | null {
+  const size = label.trim().toUpperCase().replace(/[\s_-]+/gu, "")
+  if (size === "EXTRASMALL") return 2
+  if (size === "SMALL") return 3
+  if (size === "MEDIUM") return 4
+  if (size === "LARGE") return 5
+  if (size === "EXTRALARGE") return 6
+  if (/^X+S$/u.test(size)) return 3 - (size.length - 1)
+  if (size === "S") return 3
+  if (size === "M") return 4
+  if (size === "L") return 5
+  if (/^X+L$/u.test(size)) return 5 + size.length - 1
+  const numberedExtraLarge = /^(\d+)XL$/u.exec(size)
+  return numberedExtraLarge ? 5 + Number(numberedExtraLarge[1]) : null
+}
+
+/** Sort sizes naturally without changing the vendor's configured value set. */
+export function sortVariantValues(axis: PublicProductVariantAxis): PublicProductVariantValue[] {
+  if (!/\bsize\b/iu.test(axis.label)) return axis.values
+
+  return [...axis.values].sort((left, right) => {
+    const leftRank = clothingSizeRank(left.label)
+    const rightRank = clothingSizeRank(right.label)
+    if (leftRank !== null && rightRank !== null) return leftRank - rightRank
+    if (leftRank !== null) return -1
+    if (rightRank !== null) return 1
+
+    const leftNumeric = /^\d+(?:\.\d+)?$/u.test(left.label.trim())
+    const rightNumeric = /^\d+(?:\.\d+)?$/u.test(right.label.trim())
+    if (leftNumeric !== rightNumeric) return leftNumeric ? -1 : 1
+    return sizeCollator.compare(left.label, right.label) || left.position - right.position
+  })
+}
 
 function valueForAxis(
   combination: PublicProductVariantCombination,

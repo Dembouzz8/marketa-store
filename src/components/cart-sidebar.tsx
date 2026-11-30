@@ -162,7 +162,8 @@ export function CartSidebar({
       const finalEvaluation = evaluateOrdinaryCartCheckout(
         useCartStore.getState().items,
         useCartStore.persist.hasHydrated(),
-        getCartPersistenceSnapshot().status
+        getCartPersistenceSnapshot().status,
+        variantCheckoutEnabled
       )
       if (!finalEvaluation.eligible) {
         setCheckoutGateError(

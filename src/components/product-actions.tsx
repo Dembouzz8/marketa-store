@@ -18,10 +18,12 @@ export function ProductActions({
   product,
   variantProjection,
   variantCartEnabled,
+  variantCheckoutEnabled,
 }: {
   product: StorefrontProduct
   variantProjection: PublicProductVariantProjection | null
   variantCartEnabled: boolean
+  variantCheckoutEnabled: boolean
 }) {
   if (product.variant_mode !== "none") {
     return (
@@ -30,6 +32,7 @@ export function ProductActions({
         product={product}
         projection={variantProjection}
         cartEnabled={variantCartEnabled}
+        checkoutEnabled={variantCheckoutEnabled}
       />
     )
   }

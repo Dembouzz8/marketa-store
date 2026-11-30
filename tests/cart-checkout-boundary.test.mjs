@@ -495,6 +495,7 @@ test("checkout gate accepts only exact true and stays server-controlled", () => 
   assert.match(layout, /process\.env\.CUSTOMER_VARIANT_CHECKOUT_ENABLED/u)
   assert.doesNotMatch(layout, /NEXT_PUBLIC_CUSTOMER_VARIANT_CHECKOUT_ENABLED/u)
   assert.match(sidebar, /variantCheckoutEnabled=\{variantCheckoutEnabled\}/u)
+  assert.match(sidebar, /const finalEvaluation = evaluateOrdinaryCartCheckout\(\s*useCartStore\.getState\(\)\.items,\s*useCartStore\.persist\.hasHydrated\(\),\s*getCartPersistenceSnapshot\(\)\.status,\s*variantCheckoutEnabled\s*\)/u)
   assert.match(modal, /prepareCheckoutSeparation\([\s\S]*variantCheckoutEnabled/u)
   assert.match(edge, /Deno\.env\.get\("VARIANT_CHECKOUT_ENABLED"\) === "true"/u)
   assert.match(edge, /if \(!variantCheckoutAllowed\(items\)\)/u)
