@@ -7,6 +7,7 @@ import { ProductImage } from "@/components/product-image"
 import { Button } from "@/components/ui/button"
 import { toast } from "@/components/ui/use-toast"
 import { buildOrdinaryCartItem } from "@/lib/cart-model"
+import { getStorefrontAvailableStock } from "@/lib/storefront-availability"
 import { useCartStore } from "@/lib/store"
 import { cn, formatNaira, getProductImage } from "@/lib/utils"
 import type { StorefrontProduct } from "@/types"
@@ -17,13 +18,7 @@ interface ProductCardProps {
   vendorName?: string
 }
 
-function getAvailableStock(product: StorefrontProduct): number {
-  return product.variant_mode === "none" ? product.stock : product.available_stock
-}
-
-function getStockBadge(product: StorefrontProduct) {
-  const availableStock = getAvailableStock(product)
-
+function getStockBadge(availableStock: number) {
   if (availableStock > 5) {
     return {
       label: "In Stock",
@@ -45,11 +40,9 @@ function getStockBadge(product: StorefrontProduct) {
 }
 
 export function ProductCard({ product, index, vendorName }: ProductCardProps) {
-  const stockBadge = getStockBadge(product)
-  const isOutOfStock =
-    product.variant_mode === "none"
-      ? product.stock <= 0
-      : !product.has_in_stock_combination || product.available_stock <= 0
+  const availableStock = getStorefrontAvailableStock(product)
+  const stockBadge = getStockBadge(availableStock)
+  const isOutOfStock = availableStock <= 0
 
   return (
     <motion.div

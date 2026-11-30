@@ -13,10 +13,12 @@ const detail = read("src/lib/product-detail.ts")
 const home = read("src/app/(store)/page.tsx")
 const detailPage = read("src/app/(store)/products/[id]/page.tsx")
 const card = read("src/components/product-card.tsx")
+const gallery = read("src/components/product-gallery.tsx")
 const actions = read("src/components/product-actions.tsx")
 const selector = read("src/components/product-variant-selector.tsx")
 const selectionSource = read("src/lib/product-variant-selection.ts")
 const gateSource = read("src/lib/customer-variant-cart-gate.ts")
+const availabilitySource = read("src/lib/storefront-availability.ts")
 
 const transpiledSelection = ts.transpileModule(selectionSource, {
   compilerOptions: {
@@ -37,6 +39,11 @@ const {
 } = selectionModule
 const gateModule = await import(
   `data:text/javascript;base64,${Buffer.from(ts.transpileModule(gateSource, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  }).outputText).toString("base64")}`
+)
+const { getStorefrontAvailableStock } = await import(
+  `data:text/javascript;base64,${Buffer.from(ts.transpileModule(availabilitySource, {
     compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
   }).outputText).toString("base64")}`
 )
@@ -388,12 +395,42 @@ test("sold-out and nonexistent combinations remain unreachable", () => {
 test("variant cards navigate for options and cannot use the ordinary cart action", () => {
   assert.match(card, /product\.variant_mode === "none" \? \(\s*<OrdinaryProductCardAction/u)
   assert.match(card, /Select Options/u)
-  assert.match(card, /!product\.has_in_stock_combination \|\| product\.available_stock <= 0/u)
+  assert.match(card, /const availableStock = getStorefrontAvailableStock\(product\)/u)
+  assert.match(card, /const isOutOfStock = availableStock <= 0/u)
   assert.match(card, /function OrdinaryProductCardAction/u)
   assert.equal((card.match(/useCartStore/gu) ?? []).length, 2)
   assert.match(actions, /if \(product\.variant_mode !== "none"\) \{\s*return \(/u)
   assert.match(actions, /<ProductVariantSelector\s+key=\{product\.id\}/u)
   assert.match(actions, /function OrdinaryProductActions/u)
+})
+
+test("storefront badges use active variant availability across every mode, not parent stock", () => {
+  const product = {
+    stock: 0,
+    available_stock: 20 + 50 + 15 + 10,
+    has_in_stock_combination: true,
+  }
+  for (const variant_mode of ["size", "colour", "size_colour", "options"]) {
+    assert.equal(getStorefrontAvailableStock({ ...product, variant_mode }), 95)
+    assert.equal(
+      getStorefrontAvailableStock({ ...product, variant_mode, available_stock: 0 }),
+      0
+    )
+    assert.equal(
+      getStorefrontAvailableStock({ ...product, variant_mode, has_in_stock_combination: false }),
+      0
+    )
+  }
+  assert.equal(getStorefrontAvailableStock({ ...product, variant_mode: "none" }), 0)
+  assert.equal(
+    getStorefrontAvailableStock({ ...product, variant_mode: "none", stock: 8, available_stock: 0 }),
+    8
+  )
+  assert.match(card, /getStockBadge\(availableStock\)/u)
+  assert.match(gallery, /<StockBadge stock=\{getStorefrontAvailableStock\(product\)\} \/>/u)
+  assert.doesNotMatch(gallery, /<StockBadge stock=\{product\.stock\}/u)
+  assert.match(actions, /function OrdinaryProductActions[\s\S]*const isOutOfStock = product\.stock <= 0/u)
+  assert.match(selector, /const selectedQuantity = Math\.min\(quantity, selectedVariant\?\.stock \?\? 1, 99\)/u)
 })
 
 test("selector is accessible, stock-aware, and cart action requires exact resolved selection", () => {

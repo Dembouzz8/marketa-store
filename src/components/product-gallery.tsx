@@ -4,8 +4,9 @@ import Image from "next/image"
 import { ChevronLeft, ChevronRight, ImageOff } from "lucide-react"
 import { useMemo, useState } from "react"
 
+import { getStorefrontAvailableStock } from "@/lib/storefront-availability"
 import { cn } from "@/lib/utils"
-import type { Product } from "@/types"
+import type { StorefrontProduct } from "@/types"
 
 function usableImages(images: string[]): string[] {
   return Array.from(
@@ -13,11 +14,11 @@ function usableImages(images: string[]): string[] {
   ).slice(0, 6)
 }
 
-export function ProductGallery({ product }: { product: Product }) {
+export function ProductGallery({ product }: { product: StorefrontProduct }) {
   return <ProductGalleryContent key={product.id} product={product} />
 }
 
-function ProductGalleryContent({ product }: { product: Product }) {
+function ProductGalleryContent({ product }: { product: StorefrontProduct }) {
   const images = useMemo(() => usableImages(product.images), [product.images])
   const [selectedIndex, setSelectedIndex] = useState(0)
   const [brokenImages, setBrokenImages] = useState<string[]>([])
@@ -79,7 +80,7 @@ function ProductGalleryContent({ product }: { product: Product }) {
             </button>
           </>
         )}
-        <StockBadge stock={product.stock} />
+        <StockBadge stock={getStorefrontAvailableStock(product)} />
       </div>
 
       {images.length > 1 && (

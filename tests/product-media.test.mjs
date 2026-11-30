@@ -179,11 +179,11 @@ test("gallery resets selection and broken-image state through a product-keyed re
   assert.match(productGallery, /import \{ useMemo, useState \} from "react"/)
   assert.match(
     productGallery,
-    /export function ProductGallery\(\{ product \}: \{ product: Product \}\) \{\s*return <ProductGalleryContent key=\{product\.id\} product=\{product\} \/>\s*\}/
+    /export function ProductGallery\(\{ product \}: \{ product: StorefrontProduct \}\) \{\s*return <ProductGalleryContent key=\{product\.id\} product=\{product\} \/>\s*\}/
   )
   assert.match(
     productGallery,
-    /function ProductGalleryContent\(\{ product \}: \{ product: Product \}\) \{[\s\S]*const \[selectedIndex, setSelectedIndex\] = useState\(0\)[\s\S]*const \[brokenImages, setBrokenImages\] = useState<string\[\]>\(\[\]\)/
+    /function ProductGalleryContent\(\{ product \}: \{ product: StorefrontProduct \}\) \{[\s\S]*const \[selectedIndex, setSelectedIndex\] = useState\(0\)[\s\S]*const \[brokenImages, setBrokenImages\] = useState<string\[\]>\(\[\]\)/
   )
   assert.doesNotMatch(productGallery, /useEffect/)
 })
