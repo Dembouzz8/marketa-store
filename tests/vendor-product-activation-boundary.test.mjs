@@ -376,7 +376,7 @@ test("new-product route blocks inactive vendors before rendering ProductForm", (
   assert.match(newProductPageSource, /\.select\("id, is_active"\)/)
   assert.ok(newProductPageSource.indexOf("if (!vendor.is_active)") < newProductPageSource.indexOf("<ProductForm"))
   assert.match(newProductPageSource, /Seller activation required/)
-  assert.match(newProductPageSource, /href="\/vendor\/products"/)
+  assert.match(newProductPageSource, /redirect\("\/vendor\/products"\)/)
 })
 
 test("edit route blocks inactive vendors before product lookup and form rendering", () => {

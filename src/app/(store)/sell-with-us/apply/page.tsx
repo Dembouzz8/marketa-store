@@ -1,6 +1,5 @@
 import type { Metadata } from "next"
-import Link from "next/link"
-import { ArrowLeft, ClipboardCheck, ShieldCheck, Store } from "lucide-react"
+import { ClipboardCheck, ShieldCheck, Store } from "lucide-react"
 
 import { ApplicationForm } from "./application-form"
 
@@ -16,15 +15,7 @@ export default function VendorApplicationPage() {
       <section className="relative isolate overflow-hidden bg-zinc-900 text-white">
         <div className="absolute inset-0 -z-10 bg-[radial-gradient(circle_at_75%_25%,rgba(245,158,11,0.18),transparent_35%)]" />
         <div className="mx-auto max-w-5xl px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
-          <Link
-            href="/sell-with-us"
-            className="inline-flex items-center gap-2 text-sm font-medium text-zinc-300 transition-colors hover:text-white focus-visible:rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
-          >
-            <ArrowLeft className="size-4" aria-hidden="true" />
-            Back to Sell With Us
-          </Link>
-
-          <div className="mt-8 grid gap-8 lg:grid-cols-[1fr_auto] lg:items-end">
+          <div className="grid gap-8 lg:grid-cols-[1fr_auto] lg:items-end">
             <div className="max-w-3xl">
               <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/20 bg-amber-500/10 px-4 py-2 text-sm font-medium text-amber-400">
                 <Store className="size-4" aria-hidden="true" />

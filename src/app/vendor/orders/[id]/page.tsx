@@ -1,5 +1,4 @@
 import Image from "next/image"
-import Link from "next/link"
 import { redirect } from "next/navigation"
 
 import { Separator } from "@/components/ui/separator"
@@ -95,13 +94,6 @@ export default async function VendorOrderDetailPage({
 
   return (
     <div className="min-w-0 space-y-6">
-      <Link
-        href="/vendor/orders"
-        className="inline-flex text-sm font-medium text-zinc-500 hover:text-zinc-900"
-      >
-        &lt;- Back to Orders
-      </Link>
-
       <div>
         <h1 className="text-2xl font-semibold text-zinc-900">
           Order #{order.id.slice(0, 8)}

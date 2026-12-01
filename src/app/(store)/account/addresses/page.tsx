@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { ArrowLeft, MapPin } from "lucide-react"
+import { MapPin } from "lucide-react"
 import { redirect } from "next/navigation"
 
 import { createSupabaseServerClient } from "@/lib/supabase-server"
@@ -39,15 +39,7 @@ export default async function CustomerAddressesPage() {
   return (
     <main className="bg-zinc-50 px-4 py-10 sm:px-6 sm:py-16">
       <div className="mx-auto w-full max-w-5xl">
-        <Link
-          href="/account"
-          className="inline-flex items-center gap-2 rounded-lg text-sm font-semibold text-zinc-600 transition-colors hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2"
-        >
-          <ArrowLeft className="size-4" aria-hidden="true" />
-          Back to account
-        </Link>
-
-        <div className="mt-6 flex items-start gap-4">
+        <div className="flex items-start gap-4">
           <span className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-amber-100 text-amber-700">
             <MapPin className="size-7" aria-hidden="true" />
           </span>

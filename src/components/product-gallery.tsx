@@ -4,7 +4,10 @@ import Image from "next/image"
 import { ChevronLeft, ChevronRight, ImageOff } from "lucide-react"
 import { useMemo, useState } from "react"
 
-import { getStorefrontAvailableStock } from "@/lib/storefront-availability"
+import {
+  getStockAvailabilityLabel,
+  getStorefrontAvailableStock,
+} from "@/lib/storefront-availability"
 import { cn } from "@/lib/utils"
 import type { StorefrontProduct } from "@/types"
 
@@ -130,15 +133,15 @@ function ImageFallback() {
 }
 
 function StockBadge({ stock }: { stock: number }) {
-  const label = stock > 5 ? "In Stock" : stock > 0 ? "Low Stock" : "Out of Stock"
+  const inStock = stock > 0
   return (
     <span
       className={cn(
         "absolute right-4 top-4 rounded-full px-3 py-1 text-xs font-medium text-white",
-        stock > 5 ? "bg-emerald-500" : stock > 0 ? "bg-amber-500" : "bg-red-500"
+        inStock ? "bg-emerald-500" : "bg-red-500"
       )}
     >
-      {label}
+      {getStockAvailabilityLabel(stock)}
     </span>
   )
 }

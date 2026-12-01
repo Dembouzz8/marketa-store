@@ -1,6 +1,5 @@
 import Link from "next/link"
 import {
-  ArrowLeft,
   BadgeCheck,
   MapPin,
   PackageOpen,
@@ -52,15 +51,7 @@ export default async function VendorStorefrontPage({
     <main className="min-h-screen bg-white">
       <section className="border-b border-zinc-800 bg-zinc-900 text-white">
         <div className="mx-auto max-w-7xl px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
-          <Link
-            href="/vendors"
-            className="inline-flex min-h-11 items-center gap-2 rounded-lg text-sm font-medium text-zinc-300 transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-4 focus-visible:ring-offset-zinc-900"
-          >
-            <ArrowLeft className="size-4" aria-hidden="true" />
-            Back to vendors
-          </Link>
-
-          <div className="mt-8 flex min-w-0 flex-col gap-5 sm:flex-row sm:items-start">
+          <div className="flex min-w-0 flex-col gap-5 sm:flex-row sm:items-start">
             <span className="flex size-16 shrink-0 items-center justify-center rounded-2xl bg-white/10 text-zinc-300 sm:size-20">
               <Store className="size-8 sm:size-10" aria-hidden="true" />
             </span>

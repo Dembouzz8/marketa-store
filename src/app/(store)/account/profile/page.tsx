@@ -36,15 +36,17 @@ export default async function CustomerProfilePage({
   return (
     <main className="bg-zinc-50 px-4 py-12 sm:px-6 sm:py-16">
       <section className="mx-auto w-full max-w-2xl rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm sm:p-8">
-        <Link
-          href={isSetupMode ? "/" : "/account"}
-          className="inline-flex items-center gap-2 rounded-lg text-sm font-semibold text-zinc-600 transition-colors hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2"
-        >
-          <ArrowLeft className="size-4" aria-hidden="true" />
-          {isSetupMode ? "Back to shopping" : "Back to account"}
-        </Link>
+        {isSetupMode ? (
+          <Link
+            href="/"
+            className="inline-flex items-center gap-2 rounded-lg text-sm font-semibold text-zinc-600 transition-colors hover:text-zinc-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2"
+          >
+            <ArrowLeft className="size-4" aria-hidden="true" />
+            Back to shopping
+          </Link>
+        ) : null}
 
-        <span className="mt-6 flex size-14 items-center justify-center rounded-2xl bg-amber-100 text-amber-700">
+        <span className={`${isSetupMode ? "mt-6 " : ""}flex size-14 items-center justify-center rounded-2xl bg-amber-100 text-amber-700`}>
           <UserRound className="size-7" aria-hidden="true" />
         </span>
         <h1 className="mt-5 text-3xl font-semibold tracking-tight text-zinc-900">

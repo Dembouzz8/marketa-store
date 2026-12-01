@@ -8,7 +8,6 @@ import { ProductVariantSelector } from "@/components/product-variant-selector"
 import { toast } from "@/components/ui/use-toast"
 import { buildOrdinaryCartItem } from "@/lib/cart-model"
 import { useCartStore } from "@/lib/store"
-import { cn } from "@/lib/utils"
 import type {
   PublicProductVariantProjection,
   StorefrontProduct,
@@ -65,19 +64,6 @@ function OrdinaryProductActions({ product }: { product: StorefrontProduct }) {
 
   return (
     <div className="space-y-5">
-      <p
-        className={cn(
-          "text-sm font-medium",
-          product.stock > 5
-            ? "text-emerald-600"
-            : product.stock > 0
-              ? "text-amber-600"
-              : "text-red-500"
-        )}
-      >
-        {isOutOfStock ? "Out of stock" : `${product.stock} items available`}
-      </p>
-
       <div className="flex flex-wrap items-center gap-4">
         <span className="text-sm font-medium text-zinc-700">Quantity</span>
         <div className="flex items-center rounded-lg border border-zinc-200">
@@ -113,7 +99,7 @@ function OrdinaryProductActions({ product }: { product: StorefrontProduct }) {
         disabled={isOutOfStock}
         className="h-auto w-full rounded-xl bg-zinc-900 py-4 text-lg font-semibold text-white hover:bg-zinc-700 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-400"
       >
-        {isOutOfStock ? "Out of Stock" : "Add to Cart"}
+        {isOutOfStock ? "Out of stock" : "Add to Cart"}
       </Button>
     </div>
   )

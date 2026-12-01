@@ -41,15 +41,8 @@ export default async function ProductDetailPage({
   const variantPurchasingEnabled = variantCartEnabled && variantCheckoutEnabled
 
   return (
-    <main className="min-w-0 bg-white py-8 sm:py-12 lg:py-16">
+    <main className="min-w-0 bg-white pt-4 pb-8 sm:pt-6 sm:pb-12 lg:pt-8 lg:pb-16">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <Link
-          href="/products"
-          className="mb-7 inline-flex min-h-11 items-center text-sm font-semibold text-zinc-600 hover:text-zinc-900"
-        >
-          ← Back to products
-        </Link>
-
         <div className="grid min-w-0 gap-8 lg:grid-cols-2 lg:gap-12">
           <ProductGallery product={product} />
 

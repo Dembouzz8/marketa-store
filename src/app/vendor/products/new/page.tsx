@@ -1,4 +1,3 @@
-import Link from "next/link"
 import { redirect } from "next/navigation"
 
 import { ProductForm } from "@/components/vendor/product-form"
@@ -24,12 +23,6 @@ export default async function NewProductPage() {
   if (!vendor.is_active) {
     return (
       <div className="space-y-6">
-        <Link
-          href="/vendor/products"
-          className="inline-flex text-sm font-medium text-zinc-500 hover:text-zinc-900"
-        >
-          ← Back to Products
-        </Link>
         <section className="max-w-2xl rounded-xl border border-amber-200 bg-amber-50 p-6">
           <h1 className="text-2xl font-semibold text-zinc-900">
             Seller activation required
@@ -55,12 +48,6 @@ export default async function NewProductPage() {
 
   return (
     <div className="space-y-6">
-      <Link
-        href="/vendor/products"
-        className="inline-flex text-sm font-medium text-zinc-500 hover:text-zinc-900"
-      >
-        ← Back to Products
-      </Link>
       <h1 className="text-2xl font-semibold text-zinc-900">Add New Product</h1>
       <ProductForm
         vendorId={vendor.id}

@@ -1,4 +1,3 @@
-import Link from "next/link"
 import { notFound } from "next/navigation"
 import { getVendorApplication } from "@/lib/admin/vendor-applications"
 import { ActivationForm } from "./activation-form"
@@ -30,8 +29,7 @@ export default async function ApplicationDetailPage({ params }: { params: Promis
   ]
   return (
     <article>
-      <Link href="/admin/vendor-applications" className="text-sm underline underline-offset-4">Back to vendor applications</Link>
-      <h1 className="mt-5 break-words text-3xl font-semibold">{application.business_name}</h1>
+      <h1 className="break-words text-3xl font-semibold">{application.business_name}</h1>
       <p className="mt-3 text-sm text-zinc-600">Approval, provisioning, activation, and verification are separate seller states. Activation never verifies a seller.</p>
       <dl className="mt-6 grid gap-6 rounded-xl border border-zinc-200 bg-white p-6 shadow-sm sm:grid-cols-2">
         {fields.map(([label, value]) => <div key={label} className="min-w-0">
