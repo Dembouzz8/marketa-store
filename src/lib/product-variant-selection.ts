@@ -156,10 +156,25 @@ export function reconcileVariantSelection(
   return next
 }
 
-export function resolveSelectedVariant(
+/** Retain only selections still reachable in a refreshed explicit projection. */
+export function retainReachableVariantSelection(
   projection: PublicProductVariantProjection,
   selections: VariantSelectionState
-): PublicProductVariantCombination | null {
+): VariantSelectionState {
+  const retained: VariantSelectionState = {}
+  for (const axis of projection.axes) {
+    const valueId = selections[axis.id]
+    if (valueId && getSelectableVariantValueIds(projection, retained, axis.id).has(valueId)) {
+      retained[axis.id] = valueId
+    }
+  }
+  return retained
+}
+
+export function resolveSelectedVariant<T extends PublicProductVariantCombination>(
+  projection: Omit<PublicProductVariantProjection, "combinations"> & { combinations: T[] },
+  selections: VariantSelectionState
+): T | null {
   const selectedAxisIds = Object.keys(selections)
   if (
     selectedAxisIds.length !== projection.axes.length ||

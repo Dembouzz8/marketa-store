@@ -24,10 +24,16 @@ function transpile(file) {
 const parserUrl = `data:text/javascript;base64,${Buffer.from(
   transpile("src/lib/public-product-variants.ts")
 ).toString("base64")}`
+const pricingUrl = `data:text/javascript;base64,${Buffer.from(
+  transpile("src/lib/public-pricing.ts").replace(
+    /from ["']@\/lib\/public-product-variants["']/u, `from "${parserUrl}"`
+  )
+).toString("base64")}`
+const pricing = await import(pricingUrl)
 const cartOutput = transpile("src/lib/cart-model.ts").replace(
   /from ["']@\/lib\/public-product-variants["']/u,
   `from "${parserUrl}"`
-)
+).replace(/from ["']@\/lib\/public-pricing["']/u, `from "${pricingUrl}"`)
 assert.doesNotMatch(cartOutput, /@\/lib\/public-product-variants/u)
 
 const cartModel = await import(
@@ -57,7 +63,7 @@ const ids = {
 }
 
 function product(overrides = {}) {
-  return {
+  const value = {
     id: ids.product,
     vendor_id: "EEEEEEEE-EEEE-4EEE-8EEE-EEEEEEEEEEEE",
     name: "Synthetic product",
@@ -72,6 +78,16 @@ function product(overrides = {}) {
     available_stock: 17,
     has_in_stock_combination: false,
     ...overrides,
+  }
+  const base = pricing.parsePublicNaira(value.price)
+  if (value.variant_mode !== "none") {
+    if (!("stock" in overrides)) value.stock = 0
+    if (!("available_stock" in overrides)) value.available_stock = 6
+    if (!("has_in_stock_combination" in overrides)) value.has_in_stock_combination = true
+  }
+  return { ...value,
+    catalogue_min_amount_kobo: overrides.catalogue_min_amount_kobo ?? base,
+    catalogue_max_amount_kobo: overrides.catalogue_max_amount_kobo ?? base,
   }
 }
 
@@ -105,6 +121,7 @@ function projection(axisCount = 1, overrides = {}) {
       {
         variant_id: ids.variant,
         stock: 6,
+        unit_amount_kobo: 1_250_000,
         selections: axes.map((item) => ({
           axis_id: item.id,
           value_id: item.values[0].id,
@@ -133,7 +150,8 @@ function legacyProjection(mode) {
     combinations: [
       {
         variant_id: ids.variant,
-        stock: 4,
+        stock: 6,
+        unit_amount_kobo: 1_250_000,
         selections: axes.map((item) => ({
           axis_id: item.id,
           value_id: item.values[0].id,
@@ -163,6 +181,8 @@ function builtVariant(axisCount = 1) {
   return buildVariantCartItem({
     product: product({
       variant_mode: "options",
+      stock: 0,
+      available_stock: 6,
       has_in_stock_combination: true,
     }),
     projection: projection(axisCount),
@@ -220,6 +240,8 @@ test("ordinary builder creates a minimal immutable display snapshot", () => {
     },
     quantity: 3,
     stock_snapshot: 17,
+    unit_amount_kobo: 1_250_000,
+    price_status: "current",
   })
   assert.notStrictEqual(result.product.images, input.images)
   assert.equal("vendor_id" in result.product, false)
@@ -250,21 +272,22 @@ test("ordinary builder rejects variants, bad UUIDs, invalid prices, and invalid 
     )
   }
   assert.equal(
-    buildOrdinaryCartItem({ product: product(), quantity: 100 }).quantity,
-    99
+    buildOrdinaryCartItem({ product: product(), quantity: 100 }),
+    null
   )
 })
 
 test("price validation preserves exact decimals and bounds every 1-to-99 line subtotal", () => {
   const largeValidPrice = 101_010_101.01
-  for (const price of [0, 0.29, 12_500.55, largeValidPrice]) {
+  for (const price of [0.29, 12_500.55, largeValidPrice]) {
     const result = buildOrdinaryCartItem({
-      product: product({ price }),
+      product: product({ price, stock: 99, available_stock: 99 }),
       quantity: 99,
     })
     assert.ok(result, `expected ${price} to remain valid`)
     assert.equal(Number.isFinite(result.product.price * result.quantity), true)
   }
+  assert.equal(buildOrdinaryCartItem({ product: product({ price: 0 }), quantity: 1 }), null)
 
   for (const [price, quantity] of [
     [Number.MAX_VALUE, 2],
@@ -545,7 +568,7 @@ test("legacy duplicate merge preserves first snapshot, sums, and clamps to 99", 
   assert.equal(result[0].product.name, "First snapshot")
 })
 
-test("legacy invalid quantities and display prices are dropped without sibling loss", () => {
+test("legacy invalid quantities are dropped and invalid money retains recoverable identity", () => {
   const candidates = [
     { product: product(), quantity: 0 },
     { product: product(), quantity: -1 },
@@ -561,9 +584,11 @@ test("legacy invalid quantities and display prices are dropped without sibling l
     },
   ]
   const result = normalizeLegacyCartItems(candidates)
-  assert.equal(result.length, 1)
-  assert.equal(result[0].product.name, "Valid sibling")
-  assert.equal(result[0].quantity, 99)
+  assert.equal(result.length, 2)
+  assert.equal(result[0].product.price, null)
+  assert.equal(result[0].quantity, 4)
+  assert.equal(result[1].product.name, "Valid sibling")
+  assert.equal(result[1].quantity, 99)
 })
 
 test("legacy normalization preserves a large line-safe decimal price", () => {
@@ -658,7 +683,7 @@ test("version-1 rejects duplicate value UUIDs across distinct normalized axes", 
   assert.equal(result[0].product.id, ids.otherProduct.toLowerCase())
 })
 
-test("version-1 price validation rejects unsafe values without sibling loss", () => {
+test("version-1 invalid money retains identity without claiming a valid price", () => {
   const validSibling = v1Ordinary({
     product: {
       ...v1Ordinary().product,
@@ -679,9 +704,10 @@ test("version-1 price validation rejects unsafe values without sibling loss", ()
     }),
     validSibling,
   ])
-  assert.equal(result.length, 1)
-  assert.equal(result[0].product.price, 101_010_101.01)
-  assert.equal(Number.isFinite(result[0].product.price * result[0].quantity), true)
+  assert.equal(result.length, 2)
+  assert.equal(result[0].product.price, null)
+  assert.equal(result[1].product.price, 101_010_101.01)
+  assert.equal(Number.isFinite(result[1].product.price * result[1].quantity), true)
 })
 
 test("version-1 preserves valid siblings and applies persisted quantity policy", () => {

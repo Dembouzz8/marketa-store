@@ -1,5 +1,6 @@
 import { getCategoryDatabaseValues, STORE_CATEGORIES } from "@/lib/storefront"
 import { supabase } from "@/lib/supabase"
+import { parsePublicNaira } from "@/lib/public-pricing"
 import type {
   CatalogueProduct,
   CatalogueVendor,
@@ -14,7 +15,7 @@ const PUBLIC_VENDOR_FIELDS =
   "id, name, slug, description, main_category, location, shipping_info, return_info, is_verified"
 
 export const PUBLIC_STOREFRONT_PRODUCT_FIELDS =
-  "id, vendor_id, name, description, price, stock, category, images, is_active, created_at, variant_mode, available_stock, has_in_stock_combination"
+  "id, vendor_id, name, description, price, stock, category, images, is_active, created_at, variant_mode, available_stock, has_in_stock_combination, catalogue_min_amount_kobo, catalogue_max_amount_kobo"
 
 export const AVAILABILITY_VALUES = ["all", "in-stock", "out-of-stock"] as const
 export const SORT_VALUES = ["newest", "price-asc", "price-desc"] as const
@@ -45,8 +46,8 @@ function first(value: string | string[] | undefined): string {
 
 function price(value: string): number | null {
   if (!value.trim()) return null
-  const parsed = Number(value)
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null
+  const kobo = parsePublicNaira(value.trim(), true)
+  return kobo === null ? null : kobo / 100
 }
 
 function uuid(value: string): string {
@@ -249,8 +250,14 @@ export async function getCatalogue(
       )
     }
     if (params.vendor) filteredQuery = filteredQuery.eq("vendor_id", params.vendor)
-    if (params.minPrice !== null) filteredQuery = filteredQuery.gte("price", params.minPrice)
-    if (params.maxPrice !== null) filteredQuery = filteredQuery.lte("price", params.maxPrice)
+    if (params.minPrice !== null) {
+      const minKobo = parsePublicNaira(params.minPrice, true)
+      if (minKobo !== null) filteredQuery = filteredQuery.gte("catalogue_min_amount_kobo", minKobo)
+    }
+    if (params.maxPrice !== null) {
+      const maxKobo = parsePublicNaira(params.maxPrice, true)
+      if (maxKobo !== null) filteredQuery = filteredQuery.lte("catalogue_min_amount_kobo", maxKobo)
+    }
     if (params.availability === "in-stock") filteredQuery = filteredQuery.gt("available_stock", 0)
     if (params.availability === "out-of-stock") filteredQuery = filteredQuery.eq("available_stock", 0)
 
@@ -259,8 +266,8 @@ export async function getCatalogue(
 
   let query = createFilteredCatalogueQuery(false)
 
-  if (params.sort === "price-asc") query = query.order("price", { ascending: true })
-  else if (params.sort === "price-desc") query = query.order("price", { ascending: false })
+  if (params.sort === "price-asc") query = query.order("catalogue_min_amount_kobo", { ascending: true, nullsFirst: false })
+  else if (params.sort === "price-desc") query = query.order("catalogue_min_amount_kobo", { ascending: false, nullsFirst: false })
   else query = query.order("created_at", { ascending: false })
   query = query.order("id", { ascending: true })
 

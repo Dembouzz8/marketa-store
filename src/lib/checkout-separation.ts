@@ -1,4 +1,4 @@
-import { normalizeCartItemsV1 } from "@/lib/cart-model"
+import { normalizeCartItemsV2 } from "@/lib/cart-model"
 import type {
   CheckoutIdentity,
   CheckoutRequestItem,
@@ -96,7 +96,7 @@ export function prepareCheckoutSeparation(
       return contained("UNKNOWN_KIND")
     }
 
-    const normalizedItems = normalizeCartItemsV1([candidate])
+    const normalizedItems = normalizeCartItemsV2([candidate])
     const item = normalizedItems[0]
     if (
       normalizedItems.length !== 1 ||

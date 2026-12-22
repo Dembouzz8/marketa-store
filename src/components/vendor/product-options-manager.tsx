@@ -2,7 +2,7 @@
 
 import { Loader2, Pencil, Plus, RefreshCw, Trash2 } from "lucide-react"
 import { useRouter } from "next/navigation"
-import { useMemo, useState } from "react"
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import {
@@ -14,11 +14,21 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
+import { VariantPriceEditor } from "@/components/vendor/variant-price-editor"
 import { createSupabaseBrowserClient } from "@/lib/supabase-browser"
 import { cn } from "@/lib/utils"
 import { resolveVendorCategoryCode } from "@/lib/vendor-categories"
+import { updateVendorVariantPrice } from "@/lib/vendor/variant-price-update"
+import {
+  attachPricedOptionVariants,
+  parseStoredPriceOverride,
+  vendorPriceToRpcNumeric,
+  type VerifiedPriceOverride,
+  type VendorPriceChoice,
+} from "@/lib/vendor/variant-pricing"
 import type {
   ProductOptionValueKind,
+  PricedVendorProductOptionConfiguration,
   VendorOptionCategory,
   VendorOptionDefinition,
   VendorOptionReferenceData,
@@ -37,6 +47,7 @@ interface ProductOptionsManagerProps {
   initialReferenceRows: unknown
   initialConfigurationRows: unknown
   initialLoadFailed: boolean
+  priceWritesEnabled?: boolean
 }
 
 type Feedback = {
@@ -324,6 +335,9 @@ function parseConfiguration(
   ) {
     return null
   }
+  if (new Set(variants.map((variant) => variant.id.toLowerCase())).size !== variants.length) {
+    return null
+  }
   return {
     product_id: value.product_id,
     category_code: value.category_code,
@@ -355,6 +369,100 @@ function parseConfigurationRows(
   const row = firstRpcRecord(data)
   if (!row || row.outcome !== "ok") return null
   return parseConfiguration(row.configuration)
+}
+
+// A price belongs to an explicit, fully resolvable combination. The structural
+// parser still owns the visible axes and inventory; this gate only establishes
+// that every selected UUID identifies exactly one value on exactly one axis.
+function hasResolvableCombinationIdentities(
+  configuration: VendorProductOptionConfiguration
+): boolean {
+  const axisIds = new Set<string>()
+  const optionCodes = new Set<string>()
+  const positions = new Set<number>()
+  const valueAxis = new Map<string, string>()
+  if (configuration.axes.length > 3) return false
+  if (configuration.axes.length === 0 && configuration.variants.length > 0) return false
+  for (const axis of configuration.axes) {
+    const axisId = axis.id.toLowerCase()
+    if (!isUuid(axis.id) || axisIds.has(axisId) ||
+        !axis.option_code || optionCodes.has(axis.option_code) ||
+        !Number.isSafeInteger(axis.position) || axis.position < 1 ||
+        positions.has(axis.position)) return false
+    axisIds.add(axisId)
+    optionCodes.add(axis.option_code)
+    positions.add(axis.position)
+    for (const value of axis.values) {
+      const valueId = value.id.toLowerCase()
+      if (!isUuid(value.id) || valueAxis.has(valueId) ||
+          !value.display_label.trim()) return false
+      valueAxis.set(valueId, axisId)
+    }
+  }
+  const variantIds = new Set<string>()
+  const selections = new Set<string>()
+  for (const variant of configuration.variants) {
+    const variantId = variant.id.toLowerCase()
+    if (!isUuid(variant.id) || variantIds.has(variantId) ||
+        variant.selected_value_ids.length !== axisIds.size) return false
+    variantIds.add(variantId)
+    const selectedIds = new Set<string>()
+    const selectedAxes = new Set<string>()
+    for (const selectedId of variant.selected_value_ids) {
+      const canonicalId = selectedId.toLowerCase()
+      const axisId = valueAxis.get(canonicalId)
+      if (!isUuid(selectedId) || selectedIds.has(canonicalId) ||
+          !axisId || selectedAxes.has(axisId)) return false
+      selectedIds.add(canonicalId)
+      selectedAxes.add(axisId)
+    }
+    if (selectedAxes.size !== axisIds.size) return false
+    const selection = [...selectedIds].sort().join(":")
+    if (selections.has(selection)) return false
+    selections.add(selection)
+  }
+  return true
+}
+
+function pricedConfigurationFromRows(
+  configuration: VendorProductOptionConfiguration | null,
+  rows: unknown
+): PricedVendorProductOptionConfiguration | null {
+  const row = firstRpcRecord(rows)
+  return configuration && row?.outcome === "ok" &&
+      hasResolvableCombinationIdentities(configuration)
+    ? attachPricedOptionVariants(configuration, row.configuration)
+    : null
+}
+
+function isReadEnvelope(value: unknown): value is { data: unknown; error: null } {
+  return isRecord(value) &&
+    Object.prototype.hasOwnProperty.call(value, "data") &&
+    Object.prototype.hasOwnProperty.call(value, "error") &&
+    value.error === null
+}
+
+function verifiedParentFromRead(value: unknown, owned: VendorProduct): VendorProduct | null {
+  if (!isRecord(value) || value.id !== owned.id || value.vendor_id !== owned.vendor_id ||
+      value.variant_mode !== owned.variant_mode ||
+      !isNonnegativeInteger(value.stock) || typeof value.is_active !== "boolean" ||
+      value.category_code !== owned.category_code) return null
+  const price = parseStoredPriceOverride({ price_override: value.price })
+  return price.valid && price.price ? {
+    ...owned, price: price.price.naira, stock: value.stock,
+    is_active: value.is_active,
+  } : null
+}
+
+function configurationAgreesWithParent(
+  configuration: VendorProductOptionConfiguration | null,
+  parent: VendorProduct
+) {
+  return !!configuration && configuration.product_id === parent.id &&
+    configuration.variant_mode === parent.variant_mode &&
+    configuration.category_code === parent.category_code &&
+    configuration.parent_stock === parent.stock &&
+    configuration.is_active === parent.is_active
 }
 
 function parseOutcome(data: unknown): RpcOutcome | null {
@@ -428,17 +536,41 @@ export function canEditUniversalOptionStructure(
 }
 
 export function ProductOptionsManager({
-  product,
+  product: initialProduct,
   initialReferenceRows,
   initialConfigurationRows,
   initialLoadFailed,
+  priceWritesEnabled = false,
 }: ProductOptionsManagerProps) {
   const router = useRouter()
   const supabase = useMemo(() => createSupabaseBrowserClient(), [])
   const parsedReference = parseReferenceRows(initialReferenceRows)
   const parsedConfiguration = parseConfigurationRows(initialConfigurationRows)
+  const initialPricedConfiguration = pricedConfigurationFromRows(
+    parsedConfiguration, initialConfigurationRows
+  )
+  const initialPrice = parseStoredPriceOverride({ price_override: initialProduct.price })
+  const initialPricingReady = Boolean(
+    !initialLoadFailed && parsedReference && initialPricedConfiguration &&
+    initialPrice.valid && initialPrice.price &&
+    configurationAgreesWithParent(parsedConfiguration, initialProduct)
+  )
+  const [product, setProduct] = useState(initialProduct)
   const [referenceData, setReferenceData] = useState(parsedReference)
   const [configuration, setConfiguration] = useState(parsedConfiguration)
+  const [pricedConfiguration, setPricedConfiguration] = useState(
+    initialPricingReady ? initialPricedConfiguration : null
+  )
+  const [pricingReadReady, setPricingReadReady] = useState(initialPricingReady)
+  const verifiedProduct = useRef(initialProduct)
+  const verifiedPricing = useRef(initialPricingReady ? initialPricedConfiguration : null)
+  const verifiedPricingReady = useRef(initialPricingReady)
+  const operationInFlight = useRef(false)
+  const priceWritesEnabledRef = useRef(priceWritesEnabled)
+  useLayoutEffect(() => { priceWritesEnabledRef.current = priceWritesEnabled }, [priceWritesEnabled])
+  const readGeneration = useRef(0)
+  const routePropsMounted = useRef(false)
+  const routeEventGeneration = useRef(0)
   const [pendingOperation, setPendingOperation] = useState<string | null>(null)
   const [requiresRefresh, setRequiresRefresh] = useState(false)
   const [feedback, setFeedback] = useState<Feedback | null>(
@@ -484,7 +616,7 @@ export function ProductOptionsManager({
   const valueById = useMemo(() => {
     const entries =
       configuration?.axes.flatMap((axis) =>
-        axis.values.map((value) => [value.id, { axis, value }] as const)
+        axis.values.map((value) => [value.id.toLowerCase(), { axis, value }] as const)
       ) ?? []
     return new Map(entries)
   }, [configuration])
@@ -540,6 +672,8 @@ export function ProductOptionsManager({
     product.stock === 0
 
   const setUncertain = (message: string) => {
+    verifiedPricingReady.current = false
+    setPricingReadReady(false)
     setRequiresRefresh(true)
     setFeedback({
       tone: "info",
@@ -548,33 +682,22 @@ export function ProductOptionsManager({
   }
 
   const reloadAuthoritativeData = async () => {
-    if (pendingOperation) return
+    if (pendingOperation || operationInFlight.current) return
+    operationInFlight.current = true
     setPendingOperation("reload")
     setFeedback(null)
     try {
-      const [referenceResponse, configurationResponse] = await Promise.all([
-        supabase.rpc("get_vendor_option_reference_data"),
-        supabase.rpc("get_vendor_product_option_configuration", {
-          p_product_id: product.id,
-        }),
-      ])
+      const referenceResponse: unknown = await supabase.rpc("get_vendor_option_reference_data")
+      if (!isReadEnvelope(referenceResponse)) {
+        setUncertain("Authoritative reference data could not be reloaded.")
+        return
+      }
       const nextReference = parseReferenceRows(referenceResponse.data)
-      const nextConfiguration = parseConfigurationRows(configurationResponse.data)
-      if (
-        referenceResponse.error ||
-        configurationResponse.error ||
-        !nextReference ||
-        !nextConfiguration ||
-        nextConfiguration.product_id !== product.id
-      ) {
-        setFeedback({
-          tone: "error",
-          message: "Authoritative option data could not be reloaded. Try again later.",
-        })
+      if (!nextReference || !(await refreshConfiguration())) {
+        setUncertain("Authoritative option data could not be reloaded.")
         return
       }
       setReferenceData(nextReference)
-      setConfiguration(nextConfiguration)
       setSelectedValues({})
       setEditingAxisId(null)
       setEditingValueId(null)
@@ -585,38 +708,96 @@ export function ProductOptionsManager({
       setFeedback({ tone: "success", message: "Authoritative option data reloaded." })
       router.refresh()
     } catch {
-      setFeedback({
-        tone: "error",
-        message: "Authoritative option data could not be reloaded. Try again later.",
-      })
+      setUncertain("Authoritative option data could not be reloaded.")
     } finally {
+      operationInFlight.current = false
       setPendingOperation(null)
     }
   }
 
   const refreshConfiguration = async () => {
-    const { data, error } = await supabase.rpc(
-      "get_vendor_product_option_configuration",
-      { p_product_id: product.id }
-    )
-    const nextConfiguration = parseConfigurationRows(data)
-    if (
-      error ||
-      !nextConfiguration ||
-      nextConfiguration.product_id !== product.id
-    ) {
+    const generation = ++readGeneration.current
+    let configurationResponse: unknown, parentResponse: unknown
+    try {
+      ;[configurationResponse, parentResponse] = await Promise.all([
+        supabase.rpc("get_vendor_product_option_configuration", {
+          p_product_id: product.id,
+        }),
+        supabase.from("products")
+          .select("id, vendor_id, price, stock, is_active, variant_mode, category_code")
+          .eq("id", product.id).eq("vendor_id", product.vendor_id).maybeSingle(),
+      ])
+    } catch {
+      if (generation !== readGeneration.current) return false
+      verifiedPricingReady.current = false
+      setPricingReadReady(false)
       setRequiresRefresh(true)
       setFeedback({
         tone: "error",
-        message:
-          "The operation completed, but authoritative option data could not be refreshed. Reload before making another change.",
+        message: "Authoritative product or option prices could not be refreshed. Reload before another change.",
       })
       return false
     }
+    if (generation !== readGeneration.current) return false
+    if (!isReadEnvelope(configurationResponse) || !isReadEnvelope(parentResponse)) {
+      verifiedPricingReady.current = false
+      setPricingReadReady(false)
+      setRequiresRefresh(true)
+      setFeedback({ tone: "error", message: "Authoritative product or option prices could not be verified. Reload before another change." })
+      return false
+    }
+    const nextConfiguration = parseConfigurationRows(configurationResponse.data)
+    const nextProduct = verifiedParentFromRead(parentResponse.data, verifiedProduct.current)
+    if (!nextProduct || !configurationAgreesWithParent(nextConfiguration, nextProduct)) {
+      verifiedPricingReady.current = false
+      setPricingReadReady(false)
+      setRequiresRefresh(true)
+      setFeedback({ tone: "error", message: "Product and option configuration state did not agree. Reload before another change." })
+      return false
+    }
+    const nextPriced = pricedConfigurationFromRows(nextConfiguration, configurationResponse.data)
+    verifiedProduct.current = nextProduct
+    if (nextPriced) verifiedPricing.current = nextPriced
+    verifiedPricingReady.current = nextPriced !== null
+    setProduct(nextProduct)
     setConfiguration(nextConfiguration)
+    if (nextPriced) setPricedConfiguration(nextPriced)
+    setPricingReadReady(nextPriced !== null)
     setSelectedValues({})
+    setRequiresRefresh(false)
+    if (!nextPriced) {
+      setFeedback({ tone: "error", message: "Combination prices could not be verified. Structural options remain available; reload before editing prices." })
+    }
     return true
   }
+
+  useEffect(() => {
+    if (!routePropsMounted.current) {
+      routePropsMounted.current = true
+      return
+    }
+    ++readGeneration.current
+    verifiedPricingReady.current = false
+    const routeEvent = ++routeEventGeneration.current
+    const nextReference = parseReferenceRows(initialReferenceRows)
+    const nextConfiguration = parseConfigurationRows(initialConfigurationRows)
+    void Promise.resolve().then(() => {
+      if (routeEvent !== routeEventGeneration.current) return
+      setPricingReadReady(false)
+      setRequiresRefresh(true)
+      setReferenceData(nextReference)
+      if (initialLoadFailed || !nextReference || !nextConfiguration) {
+        setFeedback({ tone: "error", message: "New option data could not be verified. Reload authoritative data before editing prices." })
+        return
+      }
+      void refreshConfiguration()
+    })
+    // Route evidence must supersede a pending read even when a price returns to
+    // the previously verified value. The owned read establishes the baseline.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [initialProduct.price, initialProduct.stock, initialProduct.is_active,
+    initialProduct.category_code, initialConfigurationRows, initialReferenceRows,
+    initialLoadFailed])
 
   const runMutation = async (
     key: string,
@@ -626,7 +807,8 @@ export function ProductOptionsManager({
     onSuccess?: () => void,
     onConflict?: () => void
   ) => {
-    if (pendingOperation || requiresRefresh) return false
+    if (pendingOperation || operationInFlight.current || requiresRefresh) return false
+    operationInFlight.current = true
     setPendingOperation(key)
     setFeedback(null)
     try {
@@ -661,7 +843,16 @@ export function ProductOptionsManager({
         setUncertain("The successful response was incomplete.")
         return false
       }
-      if (!(await refreshConfiguration())) return false
+      if (!(await refreshConfiguration())) {
+        if (verifiedPricingReady.current) {
+          onSuccess?.()
+          setFeedback({ tone: "success", message: successMessage })
+          return true
+        }
+        setRequiresRefresh(true)
+        setFeedback({ tone: "info", message: `${successMessage} Current option data could not be verified. Reload before another change.` })
+        return true
+      }
       onSuccess?.()
       setFeedback({ tone: "success", message: successMessage })
       return true
@@ -669,6 +860,84 @@ export function ProductOptionsManager({
       setUncertain("The request was interrupted.")
       return false
     } finally {
+      operationInFlight.current = false
+      setPendingOperation(null)
+    }
+  }
+
+  const saveVariantPrice = async (
+    variantId: string,
+    desired: VendorPriceChoice,
+    expected: VerifiedPriceOverride
+  ): Promise<"saved" | "review" | "rejected"> => {
+    const currentProduct = verifiedProduct.current
+    const currentConfiguration = verifiedPricing.current
+    const currentVariant = currentConfiguration?.variants.find((variant) => variant.id === variantId)
+    const publication = currentConfiguration && getUniversalOptionPublicationState(
+      currentProduct.is_active, currentConfiguration.is_active,
+      currentConfiguration.variants.map((variant) => variant.is_active)
+    )
+    if (!priceWritesEnabledRef.current || pendingOperation || operationInFlight.current || requiresRefresh ||
+        !verifiedPricingReady.current || !currentConfiguration || !currentVariant ||
+        currentProduct.variant_mode !== "options" || currentProduct.stock !== 0 ||
+        !hasResolvableCombinationIdentities(currentConfiguration) ||
+        !configurationAgreesWithParent(currentConfiguration, currentProduct) ||
+        (publication !== "draft" && publication !== "published")) return "rejected"
+    if (!expected || expected.valid !== true ||
+        (expected.price !== null && vendorPriceToRpcNumeric(expected.price) === null)) return "rejected"
+    const latestOverride = parseStoredPriceOverride(currentVariant)
+    if (!latestOverride.valid) return "rejected"
+    if (latestOverride.price?.kobo !== expected.price?.kobo) {
+      setFeedback({ tone: "error", message: "Stored price changed while this draft was open. Review the latest verified price before saving." })
+      return "review"
+    }
+    operationInFlight.current = true
+    setPendingOperation(`price:${variantId}`)
+    setFeedback(null)
+    try {
+      if (!priceWritesEnabledRef.current) return "rejected"
+      const result = await updateVendorVariantPrice(supabase, variantId, expected, desired)
+      if (result.status === "confirmed") {
+        const confirmed = {
+          ...currentConfiguration,
+          variants: currentConfiguration.variants.map((variant) => variant.id === variantId
+            ? { ...variant, price_override: result.priceOverride } : variant),
+        }
+        verifiedPricing.current = confirmed
+        setPricedConfiguration(confirmed)
+        verifiedPricingReady.current = false
+        setPricingReadReady(false)
+        await refreshConfiguration()
+        setFeedback(verifiedPricingReady.current
+          ? { tone: "success", message: result.outcome === "no_change" ? "Price is unchanged." : "Combination price saved." }
+          : { tone: "info", message: "Price save was confirmed, but current product and option prices could not be verified. Reload before another price save." })
+        return "saved"
+      }
+      if (result.status === "conflict" || result.status === "uncertain") {
+        verifiedPricingReady.current = false
+        setPricingReadReady(false)
+        await refreshConfiguration()
+        setFeedback({
+          tone: result.status === "conflict" ? "error" : "info",
+          message: result.status === "conflict"
+            ? verifiedPricingReady.current
+              ? "Price changed elsewhere. Review the latest stored price and your retained draft before saving again."
+              : "Price changed elsewhere, but the current price could not be verified. Reload before saving."
+            : verifiedPricingReady.current
+              ? "The price save outcome is uncertain. Review the verified price and your retained draft before deciding to save again."
+              : "The price save outcome is uncertain and the current price could not be verified. Reload before saving.",
+        })
+        return "review"
+      }
+      setFeedback({ tone: "error", message: result.message })
+      return "rejected"
+    } catch {
+      verifiedPricingReady.current = false
+      setPricingReadReady(false)
+      setFeedback({ tone: "info", message: "The price outcome is uncertain. Reload stored prices before saving again." })
+      return "review"
+    } finally {
+      operationInFlight.current = false
       setPendingOperation(null)
     }
   }
@@ -679,11 +948,12 @@ export function ProductOptionsManager({
       !structuralEditsAllowed ||
       !configurationConfirmed ||
       !categoryCode ||
-      pendingOperation ||
+      pendingOperation || operationInFlight.current ||
       requiresRefresh
     ) {
       return
     }
+    operationInFlight.current = true
     setPendingOperation("configure")
     setFeedback(null)
     try {
@@ -719,6 +989,7 @@ export function ProductOptionsManager({
     } catch {
       setUncertain("The configuration request was interrupted.")
     } finally {
+      operationInFlight.current = false
       setPendingOperation(null)
     }
   }
@@ -1010,7 +1281,7 @@ export function ProductOptionsManager({
   const variantLabel = (variant: VendorProductOptionVariant) =>
     variant.selected_value_ids
       .flatMap((valueId) => {
-        const selectedValue = valueById.get(valueId)
+        const selectedValue = valueById.get(valueId.toLowerCase())
         return selectedValue ? [selectedValue] : []
       })
       .sort((left, right) => left.axis.position - right.axis.position)
@@ -1431,6 +1702,11 @@ export function ProductOptionsManager({
               <h3 className="text-lg font-semibold text-zinc-900">4. Manage combination inventory</h3>
               <p className="mt-1 text-sm text-zinc-600">Stock updates use optimistic version checks and remain available for draft and published products.</p>
             </div>
+            {!pricingReadReady && (
+              <p role="status" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                Current combination prices are unavailable. Any shown amount is the last verified price. Reload data before editing a price.
+              </p>
+            )}
             {configuration.variants.length === 0 ? (
               <p className="rounded-lg bg-zinc-50 p-4 text-sm text-zinc-600">No explicit combinations yet.</p>
             ) : (
@@ -1438,6 +1714,7 @@ export function ProductOptionsManager({
                 {configuration.variants.map((variant) => {
                   const label = variantLabel(variant) || "Unresolved combination"
                   const editingStock = editingStockId === variant.id
+                  const pricedVariant = pricedConfiguration?.variants.find((item) => item.id === variant.id)
                   return (
                     <article key={variant.id} className="rounded-xl border border-zinc-200 p-4">
                       <div className="flex items-start justify-between gap-3">
@@ -1461,6 +1738,23 @@ export function ProductOptionsManager({
                             <Button type="button" size="sm" variant="outline" onClick={() => setDeleteTarget({ kind: "variant", variant, label })} disabled={Boolean(pendingOperation)} className="rounded-lg border-red-200 text-red-600 hover:bg-red-50"><Trash2 className="size-3.5" /> Delete</Button>
                           ) : null}
                         </div>
+                      )}
+                      {pricedVariant ? (
+                        <div className="mt-4">
+                          <VariantPriceEditor
+                            variantId={variant.id}
+                            parentPrice={product.price}
+                            priceOverride={pricedVariant.price_override}
+                            baselineReady={pricingReadReady && !requiresRefresh}
+                            disabled={!pricingReadReady || requiresRefresh || Boolean(pendingOperation) ||
+                              product.stock !== 0 || publicationState === "unavailable"}
+                            pending={pendingOperation === `price:${variant.id}`}
+                            priceWritesEnabled={priceWritesEnabled}
+                            onSave={(choice, expected) => saveVariantPrice(variant.id, choice, expected)}
+                          />
+                        </div>
+                      ) : (
+                        <p className="mt-4 text-sm text-amber-800">Selling price unavailable. Reload data before editing.</p>
                       )}
                     </article>
                   )

@@ -19,6 +19,7 @@ const publicationPanelFile =
   "src/components/vendor/variant-publication-panel.tsx"
 const publicationActionFile = "src/lib/vendor/variant-publication.ts"
 const editPageFile = "src/app/vendor/products/[id]/edit/page.tsx"
+const pricingHelperFile = "src/lib/vendor/variant-pricing.ts"
 
 const sources = {
   productsTable: read(productsTableFile),
@@ -57,6 +58,7 @@ function component() {
 
 const reactMock = {
   useEffect() {},
+  useLayoutEffect() {},
   useMemo: (factory) => factory(),
   useRef: (initial) => ({ current: initial }),
   useState: (initial) => [
@@ -114,6 +116,21 @@ function loadComponent(
     "@/lib/supabase-browser": {
       createSupabaseBrowserClient: () => ({}),
     },
+    "@/lib/storefront": {
+      categoryMatchesSlug: (value, slug) =>
+        typeof value === "string" && value.toLowerCase() === slug,
+    },
+    "@/lib/vendor-categories": {
+      resolveVendorCategoryCode: (product, categories) =>
+        categories.some((category) => category.code === product.category_code)
+          ? product.category_code
+          : null,
+    },
+    ...(file === pricingHelperFile ? {} : {
+      "@/lib/vendor/variant-pricing": pricingModule,
+      "@/lib/vendor/variant-price-update": { updateVendorVariantPrice() {} },
+      "@/components/vendor/variant-price-editor": { VariantPriceEditor: "variant-price-editor" },
+    }),
     "@/lib/utils": {
       cn: (...values) => values.filter(Boolean).join(" "),
       formatNaira: (value) => `NGN ${value}`,
@@ -142,6 +159,8 @@ function loadComponent(
   return compiledModule.exports
 }
 
+const pricingModule = loadComponent(pricingHelperFile)
+
 function createStatefulReact() {
   const states = []
   const refs = []
@@ -155,6 +174,7 @@ function createStatefulReact() {
     },
     react: {
       useEffect() {},
+      useLayoutEffect() {},
       useMemo: (factory) => factory(),
       useRef(initial) {
         const index = refIndex++
@@ -376,6 +396,7 @@ function optionRows(active) {
               stock_version: 2,
               is_active: active,
               selected_value_ids: [valueId],
+              price_override: null,
             },
           ],
         },

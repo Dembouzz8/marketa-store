@@ -49,6 +49,16 @@ const supabaseStub = moduleUrl(`
   }
 `)
 
+const pricingSource = fs.readFileSync(path.join(root, "src/lib/public-pricing.ts"), "utf8")
+const pricingStub = moduleUrl(
+  ts.transpileModule(pricingSource, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  }).outputText.replace(
+    "@/lib/public-product-variants",
+    moduleUrl("export function parsePublicProductVariantProjection() { return null }")
+  )
+)
+
 const transpiled = ts.transpileModule(source, {
   compilerOptions: {
     module: ts.ModuleKind.ESNext,
@@ -61,6 +71,7 @@ assert.equal(transpiled.diagnostics?.length ?? 0, 0)
 const executableSource = transpiled.outputText
   .replace("@/lib/storefront", storefrontStub)
   .replace("@/lib/supabase", supabaseStub)
+  .replace("@/lib/public-pricing", pricingStub)
 
 globalThis.__catalogueRequests = []
 globalThis.__catalogueResult = { data: [], error: null, count: 0 }

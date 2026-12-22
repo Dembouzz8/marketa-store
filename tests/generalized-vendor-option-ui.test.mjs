@@ -267,7 +267,7 @@ test("variant creation submits explicit selected IDs and never creates a Cartesi
 test("combination labels follow authoritative axis position", () => {
   assert.match(
     manager,
-    /variant\.selected_value_ids[\s\S]*\.flatMap\(\(valueId\) => \{[\s\S]*const selectedValue = valueById\.get\(valueId\)[\s\S]*return selectedValue \? \[selectedValue\] : \[\][\s\S]*\.sort\(\(left, right\) => left\.axis\.position - right\.axis\.position\)[\s\S]*\.map\(\(\{ value \}\) => value\.display_label\)[\s\S]*\.join\(" · "\)/
+    /variant\.selected_value_ids[\s\S]*\.flatMap\(\(valueId\) => \{[\s\S]*const selectedValue = valueById\.get\(valueId\.toLowerCase\(\)\)[\s\S]*return selectedValue \? \[selectedValue\] : \[\][\s\S]*\.sort\(\(left, right\) => left\.axis\.position - right\.axis\.position\)[\s\S]*\.map\(\(\{ value \}\) => value\.display_label\)[\s\S]*\.join\(" · "\)/
   )
 })
 
@@ -317,19 +317,19 @@ test("variant deletion is confirmed and version guarded", () => {
 })
 
 test("rapid interactions are serialized by one pending operation gate", () => {
-  assert.match(manager, /if \(pendingOperation \|\| requiresRefresh\) return false/)
+  assert.match(manager, /if \(pendingOperation \|\| operationInFlight\.current \|\| requiresRefresh\) return false/)
   assert.match(manager, /setPendingOperation\(key\)/)
-  assert.match(manager, /finally \{\s*setPendingOperation\(null\)/)
+  assert.match(manager, /finally \{\s*operationInFlight\.current = false\s*setPendingOperation\(null\)/)
   assert.match(manager, /disabled=\{Boolean\(pendingOperation\)/)
 })
 
-test("product changes remount universal state and reload against the product ID", () => {
+test("product identity remounts universal state and owned refresh checks the product ID", () => {
   assert.match(
     editPage,
     /key=\{`options:\$\{product\.id\}:\$\{product\.variant_mode\}`\}/
   )
   assert.match(manager, /p_product_id: product\.id/)
-  assert.match(manager, /nextConfiguration\.product_id !== product\.id/)
+  assert.match(manager, /configuration\.product_id === parent\.id/)
 })
 
 test("workflow is responsive and destructive actions are accessible", () => {

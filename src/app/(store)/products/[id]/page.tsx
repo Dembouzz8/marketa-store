@@ -14,7 +14,7 @@ import {
   STORE_CATEGORIES,
   toCategorySlug,
 } from "@/lib/storefront"
-import { cn, formatNaira } from "@/lib/utils"
+import { cn } from "@/lib/utils"
 import type { CatalogueProduct } from "@/types"
 
 export const dynamic = "force-dynamic"
@@ -73,26 +73,21 @@ export default async function ProductDetailPage({
               <h1 className="mt-4 break-words text-3xl font-bold tracking-tight text-zinc-900 sm:text-4xl">
                 {product.name}
               </h1>
-              <p className="mt-4 text-3xl font-bold text-amber-600 sm:text-4xl">
-                {formatNaira(product.price)}
-              </p>
+              <ProductActions
+                product={product}
+                variantProjection={detail.variantProjection}
+                variantCartEnabled={variantCartEnabled}
+                variantCheckoutEnabled={variantCheckoutEnabled}
+              >
+                <Separator />
+                <section aria-labelledby="description-heading">
+                  <h2 id="description-heading" className="font-semibold text-zinc-900">Description</h2>
+                  <p className="mt-3 whitespace-pre-wrap break-words leading-7 text-zinc-600">
+                    {product.description?.trim() || "The vendor has not provided a description for this product."}
+                  </p>
+                </section>
+              </ProductActions>
             </div>
-
-            <Separator />
-
-            <section aria-labelledby="description-heading">
-              <h2 id="description-heading" className="font-semibold text-zinc-900">Description</h2>
-              <p className="mt-3 whitespace-pre-wrap break-words leading-7 text-zinc-600">
-                {product.description?.trim() || "The vendor has not provided a description for this product."}
-              </p>
-            </section>
-
-            <ProductActions
-              product={product}
-              variantProjection={detail.variantProjection}
-              variantCartEnabled={variantCartEnabled}
-              variantCheckoutEnabled={variantCheckoutEnabled}
-            />
 
             <div className="grid gap-3 sm:grid-cols-2">
               <GuidanceCard icon={Truck} title="Delivery guidance">
@@ -111,7 +106,9 @@ export default async function ProductDetailPage({
             )}>
               <PackageCheck className="size-5 shrink-0" />
               {product.variant_mode === "none" || variantPurchasingEnabled
-                ? "Payment is completed through the existing secure checkout flow."
+                ? product.variant_mode === "none"
+                  ? "Payment is completed through the existing secure checkout flow."
+                  : "Eligible variant selections use the existing secure checkout flow."
                 : "Variant checkout is currently unavailable."}
             </div>
           </div>

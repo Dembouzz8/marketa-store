@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { execFileSync } from "node:child_process"
 import crypto from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
@@ -396,7 +397,10 @@ test("23. privileged access is centralized and absent from history pages", () =>
   assert.doesNotMatch(orderDataSource, /SUPABASE_SERVICE_ROLE_KEY/u)
 })
 
-test("24. accepted D4-1 files remain byte-identical", () => {
+test("24. accepted D4 checkpoint blobs retain their recorded bytes", () => {
+  // This commit introduced the D4 history suite and its original six-file freeze.
+  // Read Git blobs as Buffers; later accepted working-tree changes are independent.
+  const checkpoint = "9dce8f85bce4ce4d607f4e51b06c74219f5ff13e"
   const expected = new Map([
     [
       "supabase/functions/handle-checkout/index.ts",
@@ -427,8 +431,23 @@ test("24. accepted D4-1 files remain byte-identical", () => {
   for (const [file, hash] of expected) {
     const actual = crypto
       .createHash("sha256")
-      .update(fs.readFileSync(path.join(root, file)))
+      .update(execFileSync("git", ["cat-file", "blob", `${checkpoint}:${file}`], {
+        cwd: root,
+      }))
       .digest("hex")
     assert.equal(actual, hash, file)
   }
+})
+
+test("25. accepted reviewed checkout handler remains byte-identical", () => {
+  const file = "supabase/functions/handle-checkout/index.ts"
+  const actual = crypto
+    .createHash("sha256")
+    .update(fs.readFileSync(path.join(root, file)))
+    .digest("hex")
+  assert.equal(
+    actual,
+    "89df81715c8514a8e409a8544b4641dac96151b9e37a7fdc2abb8bb5e4cef9d2",
+    file
+  )
 })

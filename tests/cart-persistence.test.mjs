@@ -29,10 +29,13 @@ function moduleUrl(source) {
 }
 
 const parserUrl = moduleUrl(transpile("src/lib/public-product-variants.ts"))
+const pricingUrl = moduleUrl(transpile("src/lib/public-pricing.ts").replace(
+  /from ["']@\/lib\/public-product-variants["']/u, `from "${parserUrl}"`
+))
 const cartModelOutput = transpile("src/lib/cart-model.ts").replace(
   /from ["']@\/lib\/public-product-variants["']/u,
   `from "${parserUrl}"`
-)
+).replace(/from ["']@\/lib\/public-pricing["']/u, `from "${pricingUrl}"`)
 assert.doesNotMatch(cartModelOutput, /@\/lib\/public-product-variants/u)
 
 const cartModelUrl = moduleUrl(cartModelOutput)
@@ -158,7 +161,8 @@ function createMemoryStorage(initial = {}) {
 }
 
 function envelope(state, version = CART_PERSISTENCE_VERSION) {
-  return JSON.stringify({ state, version })
+  return JSON.stringify({ state: version === CART_PERSISTENCE_VERSION &&
+    Array.isArray(state.items) ? { cart_continuity_id: null, ...state } : state, version })
 }
 
 function createIsolatedStore(controller, initialOpen = false) {
@@ -227,7 +231,7 @@ test("empty storage hydrates and is distinct from corruption and failure", async
   })
 })
 
-test("actual middleware migrates version 0 through the accepted legacy normalizer", async () => {
+test("actual middleware recovers mixed version 0 items without rewriting lost siblings", async () => {
   const invalidVariant = legacyItem({
     id: ids.otherProduct,
     name: "Never infer this variant",
@@ -252,9 +256,10 @@ test("actual middleware migrates version 0 through the accepted legacy normalize
     ),
   })
   const store = createIsolatedStore(controllerFor(memory), true)
+  const original = memory.values.get(CART_STORAGE_KEY)
 
   await hydrate(store)
-  assert.equal(store.getState().items.length, 1)
+  assert.equal(store.getState().items.length, 2)
   assert.deepEqual(store.getState().items[0], {
     kind: "ordinary",
     cartLineId: `ordinary:${ids.product}`,
@@ -266,16 +271,21 @@ test("actual middleware migrates version 0 through the accepted legacy normalize
     },
     quantity: 99,
     stock_snapshot: 14,
+    unit_amount_kobo: null,
+    price_status: "unverified",
   })
+  assert.equal(store.getState().items[1].product.id, ids.otherProduct)
+  assert.equal(store.getState().items[1].product.price, null)
+  assert.equal(store.getState().items[1].unit_amount_kobo, null)
   assert.equal(store.getState().isCartOpen, false)
 
   const rewritten = JSON.parse(memory.values.get(CART_STORAGE_KEY))
-  assert.equal(rewritten.version, 1)
-  assert.deepEqual(Object.keys(rewritten.state), ["items"])
-  assert.equal(memory.operations.set, 1)
+  assert.equal(rewritten.version, 0)
+  assert.equal(memory.values.get(CART_STORAGE_KEY), original)
+  assert.equal(memory.operations.set, 0)
 })
 
-test("missing-version envelopes are normalized to legacy version 0 before middleware migration", async () => {
+test("missing-version envelopes hydrate as legacy version 0 without an unlocked migration write", async () => {
   const memory = createMemoryStorage({
     [CART_STORAGE_KEY]: JSON.stringify({
       state: { items: [legacyItem()], isCartOpen: true },
@@ -286,11 +296,8 @@ test("missing-version envelopes are normalized to legacy version 0 before middle
   await hydrate(store)
   assert.equal(store.getState().items[0].kind, "ordinary")
   assert.equal(store.getState().isCartOpen, false)
-  assert.equal(
-    JSON.parse(memory.values.get(CART_STORAGE_KEY)).version,
-    CART_PERSISTENCE_VERSION
-  )
-  assert.equal(memory.operations.set, 1)
+  assert.equal(JSON.parse(memory.values.get(CART_STORAGE_KEY)).version, undefined)
+  assert.equal(memory.operations.set, 0)
 })
 
 test("valid version 1 ordinary and variant records reload through revalidation", async () => {
@@ -348,10 +355,12 @@ test("a successful write replaces corruption and recovers health", async () => {
   const store = createIsolatedStore(controller)
   await hydrate(store)
 
+  controller.authorizeDeliberateMutation()
   store.getState().replaceItems([ordinaryItem()])
   const replacement = JSON.parse(memory.values.get(CART_STORAGE_KEY))
-  assert.equal(replacement.version, 1)
-  assert.deepEqual(replacement.state.items, [ordinaryItem()])
+  assert.equal(replacement.version, CART_PERSISTENCE_VERSION)
+  assert.deepEqual(replacement.state.items, [{ ...ordinaryItem(),
+    unit_amount_kobo: null, price_status: "unverified" }])
   assert.deepEqual(controller.health.getSnapshot(), {
     status: "healthy",
     operation: "write",
@@ -402,7 +411,7 @@ test("primitive, null, array, missing-state, and malformed-items envelopes are r
   }
 })
 
-test("empty cart-state records and item arrays are valid envelopes", async () => {
+test("empty item arrays are valid envelopes; missing items are corrupt", async () => {
   for (const state of [{}, { items: [] }]) {
     const memory = createMemoryStorage({
       [CART_STORAGE_KEY]: envelope(state),
@@ -412,7 +421,8 @@ test("empty cart-state records and item arrays are valid envelopes", async () =>
 
     await hydrate(store)
     assert.deepEqual(store.getState().items, [])
-    assert.equal(controller.health.getSnapshot().status, "healthy")
+    assert.equal(controller.health.getSnapshot().status,
+      "items" in state ? "healthy" : "corrupt")
     assert.equal(memory.operations.set, 0)
   }
 })
@@ -677,7 +687,7 @@ test("writes persist only canonical items and exclude isCartOpen", async () => {
   ])
   store.getState().setCartOpen(true)
   const saved = JSON.parse(memory.values.get(CART_STORAGE_KEY))
-  assert.deepEqual(Object.keys(saved.state), ["items"])
+  assert.deepEqual(Object.keys(saved.state), ["cart_continuity_id", "items"])
   assert.equal(saved.state.items[0].cartLineId, `ordinary:${ids.product}`)
   assert.equal("extra" in saved.state.items[0], false)
 
@@ -711,12 +721,15 @@ test("migration and v1 reload are deterministic, idempotent, and non-mutating", 
   await hydrate(secondStore)
   assert.deepEqual(secondStore.getState().items, firstStore.getState().items)
   assert.equal(memory.values.get(CART_STORAGE_KEY), migratedRaw)
-  assert.equal(memory.operations.set, 1)
+  assert.equal(memory.operations.set, 0)
 })
 
-test("direct migration accepts only version 0", () => {
-  assert.deepEqual(migrateCartPersistedState({ items: [] }, 0), { items: [] })
-  for (const version of [1, 2, 99]) {
+test("direct migration accepts supported versions 0, 1 and 2", () => {
+  assert.deepEqual(migrateCartPersistedState({ items: [] }, 0),
+    { items: [], cart_continuity_id: null })
+  assert.equal(migrateCartPersistedState({ items: [ordinaryItem()] }, 1).items[0].unit_amount_kobo, null)
+  assert.equal(migrateCartPersistedState({ items: [ordinaryItem()] }, 2).cart_continuity_id, null)
+  for (const version of [3, 99]) {
     assert.throws(
       () => migrateCartPersistedState({ items: [ordinaryItem()] }, version),
       UnsupportedCartPersistenceVersionError
@@ -811,7 +824,7 @@ test("future versions are incompatible before current envelope validation", asyn
       name: "future-payload",
       value: { version: 99, future_payload: { cart: ["opaque"] } },
     },
-    { name: "version-two-payload", value: { version: 2, payload: [] } },
+    { name: "version-four-payload", value: { version: 4, payload: [] } },
     { name: "null-state", value: { version: 99, state: null } },
     { name: "string-state", value: { version: 99, state: "future" } },
     { name: "future-only", value: { version: 99, future_only: true } },
@@ -877,7 +890,7 @@ test("future versions are incompatible before current envelope validation", asyn
 test("future schemas block fresh and independent controller mutations", () => {
   const futureRecords = [
     { version: 99, future_payload: { cart: ["opaque"] } },
-    { version: 2, payload: [] },
+    { version: 4, payload: [] },
     { version: 99, state: null },
     { version: 99, state: "future" },
     { version: 99, future_only: true },

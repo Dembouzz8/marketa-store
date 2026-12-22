@@ -33,7 +33,9 @@ test("browser checkout cannot supply financial or vendor authority", () => {
   assert.match(itemFields, /"product_id"/u)
   assert.match(itemFields, /"product_variant_id"/u)
   assert.match(itemFields, /"quantity"/u)
-  assert.doesNotMatch(itemFields, /price|amount|currency|fee|vendor/iu)
+  assert.match(itemFields, /"reviewed_unit_amount_kobo"/u)
+  assert.doesNotMatch(itemFields, /"(?:effective_price|subtotal|total_amount|currency|fee|vendor_id|stock)"/iu)
+  assert.match(source, /const paystackAmount = construction\.totalAmountKobo/u)
 })
 
 test("trusted RPC is the sole fresh construction and financial authority", () => {
@@ -62,8 +64,8 @@ test("Edge function performs no direct checkout construction writes", () => {
 
 test("RPC receives only trusted identity, customer, address, expiry, and item inputs", () => {
   const rpcArguments = sourceBetween(
-    'await supabase.rpc("construct_trusted_checkout_order", {',
-    "    })\n\n  if (constructionError)"
+    'const constructionResult = await supabase.rpc("construct_trusted_checkout_order", {',
+    "    })\n    constructionData = constructionResult.data"
   )
   const expectedArguments = [
     "p_checkout_attempt_id: checkoutAttemptId",

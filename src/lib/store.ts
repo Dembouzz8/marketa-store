@@ -5,31 +5,41 @@ import { persist } from "zustand/middleware"
 import { createStore } from "zustand/vanilla"
 
 import {
-  normalizeCartItemsV1,
+  normalizeCartItemsV2,
   normalizeCartUuid,
+  migrateCartItemsToV2,
 } from "@/lib/cart-model"
+import {
+  readCurrentCartPrices,
+  type CartPriceReader,
+  type CartPriceObservation,
+} from "@/lib/cart-reconciliation"
+import { parsePublicNaira } from "@/lib/public-pricing"
+import type { ReviewedVerificationEvidence } from "@/lib/reviewed-checkout"
 import {
   createCartPersistOptions,
   createCartPersistStorage,
+  CART_STORAGE_KEY,
+  CART_PERSISTENCE_VERSION,
+  validCartContinuity,
+  withCartWriteLock,
   type CartPersistenceController,
   type CartPersistenceHealth,
   type CartPersistenceStatus,
 } from "@/lib/cart-storage"
-import type { CartItemV1 } from "@/types"
+import type { CartItem } from "@/types"
 
 export const MAX_CART_TOTAL_KOBO = BigInt("999999999999")
 
 const MAX_CART_ITEMS = 50
 const MAX_CART_QUANTITY = 99
-const MAX_CART_UNIT_PRICE_KOBO =
-  MAX_CART_TOTAL_KOBO / BigInt(MAX_CART_QUANTITY)
-const EXACT_PRICE_PATTERN = /^(0|[1-9][0-9]*)(?:\.([0-9]{1,2}))?$/
 
 export type CartMutationResult =
   | "applied"
   | "blocked"
   | "invalid"
   | "persistence-failed"
+  | "verification-required"
 
 export type CartTotalResult =
   | {
@@ -44,6 +54,7 @@ export type CartTotalResult =
         | "INVALID_PRICE"
         | "INVALID_QUANTITY"
         | "OVER_LIMIT"
+        | "UNVERIFIED"
     }
 
 export type CartCheckoutBlockReason =
@@ -70,15 +81,22 @@ export type CartCheckoutEvaluation =
     }
 
 export interface CartState {
-  items: CartItemV1[]
+  items: CartItem[]
+  cart_continuity_id: string | null
   isCartOpen: boolean
-  addItem: (item: CartItemV1) => CartMutationResult
-  removeItem: (cartLineId: string) => CartMutationResult
+  addItem: (item: CartItem) => CartMutationResult | Promise<CartMutationResult>
+  resolveConflictingAddition: (item: CartItem, reader?: CartPriceReader,
+    canCommit?: () => boolean) => Promise<CartMutationResult>
+  refreshPrices: (reader?: CartPriceReader, force?: boolean) => Promise<"applied" | "unchanged" | "stale" | "failed">
+  getReviewedVerification: () => ReviewedVerificationEvidence | null
+  cancelPriceRefresh: () => void
+  removeItem: (cartLineId: string) => CartMutationResult | Promise<CartMutationResult>
   updateQuantity: (
     cartLineId: string,
     quantity: number
-  ) => CartMutationResult
-  clearCart: () => CartMutationResult
+  ) => CartMutationResult | Promise<CartMutationResult>
+  clearCart: () => CartMutationResult | Promise<CartMutationResult>
+  ensureCartContinuity: () => CartMutationResult | Promise<CartMutationResult>
   totalItems: () => number
   totalPrice: () => CartTotalResult
 }
@@ -105,21 +123,22 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }
 
-function parsePriceToKobo(value: unknown): bigint | null {
-  if (typeof value !== "number" || !Number.isFinite(value) || value < 0) {
-    return null
-  }
+// Kept in this store so the read token is captured without importing any
+// checkout orchestration. Its shape matches reviewedCartContent's public test.
+function reviewedCartContent(items: readonly CartItem[]): string {
+  return JSON.stringify(items.map((item) => ({
+    kind: item.kind, line: item.cartLineId, product: item.product.id,
+    variant: item.kind === "variant" ? item.variant.variant_id : null,
+    options: item.kind === "variant" ? item.variant.selected_options.map((option) => [option.axis_id, option.value_id]) : null,
+    quantity: item.quantity, unit: item.unit_amount_kobo, price: item.price_status,
+    availability: item.availability,
+    stock: item.kind === "ordinary" ? item.stock_snapshot : item.variant.stock_snapshot,
+  })))
+}
 
-  const match = EXACT_PRICE_PATTERN.exec(String(value))
-  if (!match) return null
-
-  const whole = BigInt(match[1])
-  const fractional = BigInt((match[2] ?? "").padEnd(2, "0"))
-  const kobo = whole * BigInt(100) + fractional
-
-  return Number(kobo) / 100 === value && kobo <= MAX_CART_UNIT_PRICE_KOBO
-    ? kobo
-    : null
+function parseUnitAmount(value: unknown): bigint | null {
+  return typeof value === "number" && Number.isSafeInteger(value)
+    && value > 0 && BigInt(value) <= MAX_CART_TOTAL_KOBO ? BigInt(value) : null
 }
 
 export function calculateCartTotal(items: unknown): CartTotalResult {
@@ -128,6 +147,7 @@ export function calculateCartTotal(items: unknown): CartTotalResult {
   }
 
   let totalKobo = BigInt(0)
+  let unverified = false
 
   for (const candidate of items) {
     if (
@@ -138,7 +158,7 @@ export function calculateCartTotal(items: unknown): CartTotalResult {
       return { valid: false, reason: "INVALID_ITEM" }
     }
 
-    const unitPriceKobo = parsePriceToKobo(candidate.product.price)
+    const unitPriceKobo = parseUnitAmount(candidate.unit_amount_kobo)
     if (unitPriceKobo === null) {
       return { valid: false, reason: "INVALID_PRICE" }
     }
@@ -161,13 +181,37 @@ export function calculateCartTotal(items: unknown): CartTotalResult {
     if (totalKobo > MAX_CART_TOTAL_KOBO) {
       return { valid: false, reason: "OVER_LIMIT" }
     }
+    const stock = candidate.kind === "ordinary" ? candidate.stock_snapshot
+      : isRecord(candidate.variant) ? candidate.variant.stock_snapshot : null
+    if (candidate.price_status !== "current" || candidate.availability === "unavailable"
+      || candidate.availability === "sold_out" || candidate.availability === "retry"
+      || typeof stock !== "number" || !Number.isSafeInteger(stock)
+      || candidate.quantity > stock) {
+      unverified = true
+    }
   }
+
+  if (unverified) return { valid: false, reason: "UNVERIFIED" }
 
   return {
     valid: true,
     totalKobo,
     total: Number(totalKobo) / 100,
   }
+}
+
+/** Last-known cart sum is an estimate unless every line has current evidence. */
+export function estimateCartTotal(items: readonly CartItem[]): { totalKobo: bigint; complete: boolean } {
+  let totalKobo = BigInt(0)
+  for (const item of items) {
+    const unit = parseUnitAmount(item.unit_amount_kobo)
+    if (unit === null) return { totalKobo, complete: false }
+    totalKobo += unit * BigInt(item.quantity)
+    if (totalKobo > BigInt(Number.MAX_SAFE_INTEGER)) {
+      return { totalKobo, complete: false }
+    }
+  }
+  return { totalKobo, complete: true }
 }
 
 export function evaluateOrdinaryCartCheckout(
@@ -209,7 +253,7 @@ export function evaluateOrdinaryCartCheckout(
       return { eligible: false, reason: "UNKNOWN_KIND", total }
     }
 
-    const normalized = normalizeCartItemsV1([candidate])
+    const normalized = normalizeCartItemsV2([candidate])
     const item = normalized[0]
     const candidateProduct = isRecord(candidate.product)
       ? candidate.product
@@ -246,7 +290,7 @@ export function evaluateOrdinaryCartCheckout(
   if (!total.valid) {
     return { eligible: false, reason: "INVALID_TOTAL", total }
   }
-
+  // Structural entry eligibility; fresh reviewed evidence is checked at Pay.
   return { eligible: true, total }
 }
 
@@ -297,6 +341,17 @@ function persistenceAllowsMutation(
   return status === "healthy" || status === "corrupt"
 }
 
+function persistenceAllowsAutomaticRefresh(
+  controller: CartPersistenceController,
+  hasHydrated: () => boolean
+): boolean {
+  if (!hasHydrated() || controller.health.getSnapshot().status !== "healthy") return false
+  // Recheck the raw record after the public read. Another tab may have changed
+  // it while the request was in flight; automatic work has no repair authority.
+  controller.storage.getItem(CART_STORAGE_KEY)
+  return controller.health.getSnapshot().status === "healthy"
+}
+
 function resultAfterMutation(
   controller: CartPersistenceController
 ): CartMutationResult {
@@ -310,49 +365,317 @@ export function createCartStore({
   skipHydration = true,
 }: CreateCartStoreOptions = {}) {
   let hasHydrated = () => false
+  let generation = 0
+  let cartMutationGeneration = 0
+  let readSerial = 0
+  let hydratedRepairEvidence: string | null = null
+  let reviewedVerification: ReviewedVerificationEvidence | null = null
+  let inFlight: Promise<"applied" | "unchanged" | "stale" | "failed"> | null = null
+  let reviewedRevision = 0
+  const reviewedListeners = new Set<() => void>()
+  function notifyReviewedVerification() {
+    reviewedRevision += 1
+    reviewedListeners.forEach((listener) => listener())
+  }
+
+  function isValidProspective(items: CartItem[]): boolean {
+    return items.length <= MAX_CART_ITEMS && calculateCartTotal(items).valid
+  }
+
+  function sameVariantIdentity(left: CartItem, right: CartItem): boolean {
+    return left.kind === right.kind && (left.kind !== "variant" ||
+      (right.kind === "variant" &&
+        left.variant.variant_mode === right.variant.variant_mode &&
+        left.variant.selected_options.length === right.variant.selected_options.length &&
+        left.variant.selected_options.every((option, index) =>
+          option.axis_id === right.variant.selected_options[index]?.axis_id &&
+          option.value_id === right.variant.selected_options[index]?.value_id)))
+  }
+
+  function applyObservation(item: CartItem, observation: CartPriceObservation): CartItem {
+    if (observation.status === "current") {
+      const oldPrice = item.unit_amount_kobo
+      const changed = oldPrice !== null && oldPrice !== observation.unit_amount_kobo
+      const stock = observation.stock
+      return {
+        ...item,
+        unit_amount_kobo: observation.unit_amount_kobo,
+        price_status: "current",
+        availability: stock < item.quantity ? "low_stock" : "available",
+        ...(item.kind === "ordinary"
+          ? { stock_snapshot: stock } : { variant: { ...item.variant, stock_snapshot: stock } }),
+        price_change_from_kobo: changed ? oldPrice : undefined,
+      } as CartItem
+    }
+    return {
+      ...item,
+      price_status: observation.status === "retry" ? "unverified" : "unavailable",
+      availability: observation.status === "sold_out" ? "sold_out"
+        : observation.status === "retry" ? "retry" : "unavailable",
+      price_change_from_kobo: undefined,
+      ...(observation.stock === undefined ? {} : item.kind === "ordinary"
+        ? { stock_snapshot: observation.stock }
+        : { variant: { ...item.variant, stock_snapshot: observation.stock } }),
+    } as CartItem
+  }
+
+  function sameItems(left: CartItem[], right: CartItem[]): boolean {
+    return JSON.stringify(left) === JSON.stringify(right)
+  }
+
+  function identityContent(items: readonly CartItem[]): string {
+    return JSON.stringify(items.map((item) => [item.kind, item.cartLineId,
+      item.product.id, item.kind === "variant" ? item.variant.variant_id : null,
+      item.kind === "variant" ? item.variant.selected_options.map((option) =>
+        [option.axis_id, option.value_id]) : null, item.quantity]))
+  }
+
+  function persistedCart(): { items: CartItem[]; cart_continuity_id: string | null } | null {
+    const stored = controller.storage.getItem(CART_STORAGE_KEY)
+    if (stored && "then" in stored) return null
+    const envelope = stored as { version: number; state: unknown } | null
+    if (controller.health.getSnapshot().status !== "healthy") return null
+    if (!envelope) return { items: [], cart_continuity_id: null }
+    if (envelope.version < 0 || envelope.version > CART_PERSISTENCE_VERSION ||
+      !envelope.state || typeof envelope.state !== "object") return null
+    const state = envelope.state as { items?: unknown; cart_continuity_id?: unknown }
+    if (!Array.isArray(state.items)) return null
+    const items = envelope.version < 2
+      ? migrateCartItemsToV2(state.items, envelope.version as 0 | 1)
+      : normalizeCartItemsV2(state.items, true)
+    if (items.length !== state.items.length) return null
+    const id = envelope.version === CART_PERSISTENCE_VERSION
+      ? state.cart_continuity_id : null
+    if (id !== null && !validCartContinuity(id)) return null
+    return { items, cart_continuity_id: id as string | null }
+  }
+
+  function baselineCurrent(): boolean {
+    const persisted = persistedCart()
+    return !!persisted && persisted.cart_continuity_id === store.getState().cart_continuity_id &&
+      identityContent(persisted.items) === identityContent(store.getState().items)
+  }
+
+  function runCartWrite(action: () => CartMutationResult): CartMutationResult | Promise<CartMutationResult> {
+    // Node's isolated store fixtures have no browser peers. Browser writes
+    // require the same exclusive lock used by confirmed cleanup.
+    if (typeof window === "undefined") return action()
+    return withCartWriteLock(action).then((result) =>
+      result.status === "acquired" ? result.value : "blocked")
+  }
+
+  function commitDeliberateUnlocked(
+    items: CartItem[], expectedRepairEvidence?: string
+  ): CartMutationResult {
+    generation += 1
+    cartMutationGeneration += 1
+    reviewedVerification = null
+    notifyReviewedVerification()
+    controller.authorizeDeliberateMutation(expectedRepairEvidence)
+    store.setState({ items, cart_continuity_id: crypto.randomUUID() })
+    return resultAfterMutation(controller)
+  }
+
+  function commitDeliberate(
+    items: CartItem[],
+    expectedRepairEvidence = controller.health.getSnapshot().status === "corrupt"
+      ? hydratedRepairEvidence : null
+  ): CartMutationResult | Promise<CartMutationResult> {
+    const expectedGeneration = generation
+    return runCartWrite(() => {
+      if (generation !== expectedGeneration) return "blocked"
+      if (expectedRepairEvidence !== null &&
+        !controller.repairEvidenceIsCurrent(expectedRepairEvidence)) {
+        if (controller.health.getSnapshot().status !== "unavailable" &&
+          controller.health.getSnapshot().status !== "incompatible") {
+          void store.persist.rehydrate()
+        }
+        return "blocked"
+      }
+      if (controller.health.getSnapshot().status === "corrupt" &&
+        expectedRepairEvidence === null) return "blocked"
+      if (controller.health.getSnapshot().status === "healthy" && !baselineCurrent()) {
+        void store.persist.rehydrate()
+        return "blocked"
+      }
+      if (!persistenceAllowsMutation(controller, hasHydrated)) return "blocked"
+      return commitDeliberateUnlocked(items, expectedRepairEvidence ?? undefined)
+    })
+  }
+
+  function commitMetadata(items: CartItem[]): CartMutationResult | Promise<CartMutationResult> {
+    const expectedGeneration = generation
+    return runCartWrite(() => {
+      if (generation !== expectedGeneration ||
+        !persistenceAllowsAutomaticRefresh(controller, hasHydrated) ||
+        !baselineCurrent()) return "blocked"
+      generation += 1
+      store.setState({ items })
+      return resultAfterMutation(controller)
+    })
+  }
 
   const store = createStore<CartState>()(
     persist(
       (set, get) => ({
         items: [],
+        cart_continuity_id: null,
         isCartOpen: false,
+        ensureCartContinuity: () => {
+          if (!hasHydrated() || controller.health.getSnapshot().status !== "healthy") return "blocked"
+          return runCartWrite(() => {
+            if (!baselineCurrent()) return "blocked"
+            if (get().cart_continuity_id) return "applied"
+            return commitDeliberateUnlocked(get().items)
+          })
+        },
+        getReviewedVerification: () => {
+          const evidence = reviewedVerification
+          return evidence && evidence.cart_content === reviewedCartContent(get().items)
+            && controller.health.getSnapshot().status === "healthy"
+            && hasHydrated() && readSerial === evidence.serial ? { ...evidence } : null
+        },
         addItem: (input) => {
           if (!persistenceAllowsMutation(controller, hasHydrated)) {
             return "blocked"
           }
 
-          const normalized = normalizeCartItemsV1([input])
+          const normalized = normalizeCartItemsV2([input])
           const item = normalized[0]
-          if (!item || normalized.length !== 1) return "invalid"
-
-          if (item.kind === "variant") {
-            if (item.quantity > item.variant.stock_snapshot) return "invalid"
-            const existing = get().items.find(
-              (candidate) => candidate.cartLineId === item.cartLineId
-            )
-            if (existing) {
-              if (
-                existing.kind !== "variant" ||
-                existing.variant.selected_options.length !==
-                  item.variant.selected_options.length ||
-                existing.variant.selected_options.some(
-                  (option, index) =>
-                    option.axis_id !== item.variant.selected_options[index]?.axis_id ||
-                    option.value_id !== item.variant.selected_options[index]?.value_id
-                ) ||
-                existing.quantity + item.quantity >
-                  Math.min(existing.variant.stock_snapshot, item.variant.stock_snapshot, MAX_CART_QUANTITY)
-              ) {
-                return "invalid"
-              }
-            }
+          if (!item || normalized.length !== 1 || item.unit_amount_kobo !== input.unit_amount_kobo
+            || item.price_status !== "current" || item.quantity !== input.quantity
+            || parsePublicNaira(item.product.price) === null
+            || (item.kind === "ordinary" && item.unit_amount_kobo !== parsePublicNaira(item.product.price))
+            || item.quantity > (item.kind === "ordinary" ? item.stock_snapshot : item.variant.stock_snapshot)
+            || !calculateCartTotal([item]).valid) return "invalid"
+          const current = get().items
+          const existing = current.find((candidate) => candidate.cartLineId === item.cartLineId)
+          if (existing && !sameVariantIdentity(existing, item)) return "invalid"
+          if (existing && (existing.unit_amount_kobo !== item.unit_amount_kobo
+            || existing.price_status !== "current"
+            || (existing.availability !== undefined && existing.availability !== "available")
+            || (existing.kind === "ordinary" && item.kind === "ordinary"
+              ? existing.stock_snapshot !== item.stock_snapshot
+              : existing.kind === "variant" && item.kind === "variant"
+                ? existing.variant.stock_snapshot !== item.variant.stock_snapshot : true))) {
+            return "verification-required"
           }
-
-          set((state) => ({
-            items: normalizeCartItemsV1([...state.items, item]),
-          }))
-          return resultAfterMutation(controller)
+          const merged = existing ? { ...existing,
+            quantity: existing.quantity + item.quantity } : item
+          if (merged.quantity > MAX_CART_QUANTITY
+            || merged.quantity > (merged.kind === "ordinary" ? merged.stock_snapshot : merged.variant.stock_snapshot)) return "invalid"
+          const next = existing ? current.map((candidate) =>
+            candidate.cartLineId === item.cartLineId ? merged : candidate) : [...current, item]
+          if (!isValidProspective(next)) return "invalid"
+          return commitDeliberate(next)
         },
+        resolveConflictingAddition: async (input, reader = readCurrentCartPrices,
+          canCommit = () => true) => {
+          if (!persistenceAllowsMutation(controller, hasHydrated)) return "blocked"
+          if (!canCommit()) return "verification-required"
+          const startStorageStatus = controller.health.getSnapshot().status
+          const startRepairEvidence = startStorageStatus === "corrupt"
+            ? hydratedRepairEvidence : null
+          const item = normalizeCartItemsV2([input])[0]
+          if (!item || item.unit_amount_kobo === null || item.price_status !== "current"
+            || item.quantity !== input.quantity) return "invalid"
+          const start = generation
+          const serial = ++readSerial
+          reviewedVerification = null
+          notifyReviewedVerification()
+          inFlight = null
+          let observation: CartPriceObservation | undefined
+          try {
+            observation = (await reader([item])).get(item.cartLineId)
+          } catch {
+            return "verification-required"
+          }
+          controller.storage.getItem(CART_STORAGE_KEY)
+          const currentStorageStatus = controller.health.getSnapshot().status
+          if (startStorageStatus === "healthy" && currentStorageStatus !== "healthy") {
+            return "verification-required"
+          }
+          if (start !== generation || serial !== readSerial || !canCommit()
+            || !persistenceAllowsMutation(controller, hasHydrated)
+            || observation?.status !== "current") return "verification-required"
+          const current = get().items
+          const existing = current.find((candidate) => candidate.cartLineId === item.cartLineId)
+          if (!existing || !sameVariantIdentity(existing, item)) return "verification-required"
+          const priceOnly = applyObservation(existing, observation)
+          const merged = { ...priceOnly, quantity: existing.quantity + item.quantity }
+          if (merged.quantity > MAX_CART_QUANTITY || merged.quantity > observation.stock
+            || !isValidProspective(current.map((candidate) =>
+              candidate.cartLineId === item.cartLineId ? merged : candidate))) {
+            if (!sameItems([existing], [priceOnly])) {
+              if (await commitMetadata(current.map((candidate) =>
+                candidate.cartLineId === item.cartLineId ? priceOnly : candidate)) !== "applied") return "persistence-failed"
+            }
+            return "invalid"
+          }
+           return await commitDeliberate(current.map((candidate) =>
+            candidate.cartLineId === item.cartLineId ? merged : candidate), startRepairEvidence)
+        },
+        refreshPrices: (reader = readCurrentCartPrices, force = false) => {
+          if (!force && inFlight) return inFlight
+          if (!persistenceAllowsAutomaticRefresh(controller, hasHydrated)) {
+            readSerial += 1
+            reviewedVerification = null
+            notifyReviewedVerification()
+            return Promise.resolve("failed")
+          }
+          const start = generation
+          const serial = ++readSerial
+          reviewedVerification = null
+          notifyReviewedVerification()
+          const snapshot = get().items
+          if (snapshot.length === 0) return Promise.resolve("unchanged")
+          const run = (async (): Promise<"applied" | "unchanged" | "stale" | "failed"> => {
+            let observations: Map<string, CartPriceObservation>
+            try {
+              observations = await reader(snapshot)
+            } catch {
+              observations = new Map(snapshot.map((item) =>
+                [item.cartLineId, { status: "retry" as const }]))
+            }
+            const apply = (): "applied" | "unchanged" | "stale" | "failed" => {
+            if (serial !== readSerial || start !== generation
+              || !persistenceAllowsAutomaticRefresh(controller, hasHydrated) ||
+              !baselineCurrent()) return "stale"
+            const current = get().items
+            if (current.length !== snapshot.length ||
+              current.some((item, index) => item.cartLineId !== snapshot[index]?.cartLineId)) return "stale"
+            const next = current.map((item) =>
+              applyObservation(item, observations.get(item.cartLineId) ?? { status: "retry" }))
+            const allCurrent = next.every((item) => {
+              const observed = observations.get(item.cartLineId)
+              return observed?.status === "current" && observed.stock >= item.quantity
+                && item.price_status === "current" && item.availability === "available"
+            })
+            if (sameItems(current, next)) {
+              if (allCurrent && calculateCartTotal(next).valid) reviewedVerification = {
+                serial, cart_content: reviewedCartContent(next),
+              }
+              notifyReviewedVerification()
+              return "unchanged"
+            }
+            generation += 1
+            set({ items: next })
+            if (resultAfterMutation(controller) !== "applied") return "failed"
+            if (allCurrent && calculateCartTotal(next).valid) reviewedVerification = {
+              serial, cart_content: reviewedCartContent(next),
+            }
+            notifyReviewedVerification()
+            return "applied"
+            }
+            if (typeof window === "undefined") return apply()
+            const coordinated = await withCartWriteLock(apply)
+            return coordinated.status === "acquired" ? coordinated.value : "stale"
+          })()
+          inFlight = run
+          void run.finally(() => { if (inFlight === run) inFlight = null })
+          return run
+        },
+        cancelPriceRefresh: () => { readSerial += 1; inFlight = null; reviewedVerification = null; notifyReviewedVerification() },
         removeItem: (cartLineId) => {
           if (!persistenceAllowsMutation(controller, hasHydrated)) {
             return "blocked"
@@ -367,8 +690,7 @@ export function createCartStore({
           )
           if (items.length === currentItems.length) return "invalid"
 
-          set({ items })
-          return resultAfterMutation(controller)
+          return commitDeliberate(items)
         },
         updateQuantity: (cartLineId, quantity) => {
           if (!persistenceAllowsMutation(controller, hasHydrated)) {
@@ -388,41 +710,41 @@ export function createCartStore({
           }
 
           if (quantity <= 0) {
-            set({
-              items: currentItems.filter(
-                (item) => item.cartLineId !== cartLineId
-              ),
-            })
+            return commitDeliberate(currentItems.filter(
+              (item) => item.cartLineId !== cartLineId
+            ))
           } else {
-            const nextQuantity = Math.min(quantity, MAX_CART_QUANTITY)
+            if (quantity > MAX_CART_QUANTITY) return "invalid"
+            const nextQuantity = quantity
             const target = currentItems.find(
               (item) => item.cartLineId === cartLineId
             )
-            if (
-              target?.kind === "variant" &&
-              nextQuantity > target.variant.stock_snapshot
-            ) {
+            if (!target || (nextQuantity > target.quantity
+              && nextQuantity > (target.kind === "ordinary"
+                ? target.stock_snapshot : target.variant.stock_snapshot))) {
               return "invalid"
             }
-            set({
-              items: normalizeCartItemsV1(
-                currentItems.map((item) =>
-                  item.cartLineId === cartLineId
-                    ? { ...item, quantity: nextQuantity }
-                    : item
-                )
-              ),
-            })
+            const next = currentItems.map((item) =>
+              item.cartLineId === cartLineId ? { ...item, quantity: nextQuantity,
+                availability: item.price_status === "current" && item.availability === "low_stock"
+                  && nextQuantity <= (item.kind === "ordinary" ? item.stock_snapshot : item.variant.stock_snapshot)
+                  ? "available" as const : item.availability } : item)
+            if (nextQuantity > target.quantity && !isValidProspective(next)) return "invalid"
+            if (nextQuantity === target.quantity)
+              return baselineCurrent() ? "applied" : "blocked"
+            return commitDeliberate(next)
           }
 
-          return resultAfterMutation(controller)
+          return "invalid"
         },
         clearCart: () => {
           if (!persistenceAllowsMutation(controller, hasHydrated)) {
             return "blocked"
           }
-          set({ items: [] })
-          return resultAfterMutation(controller)
+          if (get().items.length === 0 &&
+            controller.health.getSnapshot().status === "healthy")
+            return baselineCurrent() ? "applied" : "blocked"
+          return commitDeliberate([])
         },
         totalItems: () =>
           get().items.reduce((total, item) => total + item.quantity, 0),
@@ -436,7 +758,67 @@ export function createCartStore({
   )
 
   hasHydrated = () => store.persist.hasHydrated()
-  return store
+  controller.health.subscribe(() => {
+    if (controller.health.getSnapshot().status !== "healthy" && reviewedVerification !== null) {
+      readSerial += 1
+      reviewedVerification = null
+      notifyReviewedVerification()
+    }
+  })
+  store.persist.onHydrate(() => {
+    generation += 1
+    cartMutationGeneration += 1
+    readSerial += 1
+    hydratedRepairEvidence = null
+    inFlight = null
+    reviewedVerification = null
+    notifyReviewedVerification()
+  })
+  store.persist.onFinishHydration(() => {
+    generation += 1
+    cartMutationGeneration += 1
+    readSerial += 1
+    hydratedRepairEvidence = controller.health.getSnapshot().status === "corrupt"
+      ? controller.observedRepairEvidence() : null
+    inFlight = null
+    reviewedVerification = null
+    notifyReviewedVerification()
+  })
+  return Object.assign(store, {
+    subscribeReviewedVerification(listener: () => void) {
+      reviewedListeners.add(listener)
+      return () => reviewedListeners.delete(listener)
+    },
+    getReviewedVerificationRevision: () => reviewedRevision,
+    getCartMutationGeneration: () => cartMutationGeneration,
+    readPersistedCartContinuity: () => persistedCart(),
+    clearCartUnderWriteLock: (expectedId: string): CartMutationResult => {
+      const persisted = persistedCart()
+      if (!hasHydrated() || !persisted || !validCartContinuity(expectedId) ||
+        persisted.cart_continuity_id !== expectedId ||
+        store.getState().cart_continuity_id !== expectedId ||
+        identityContent(persisted.items) !== identityContent(store.getState().items)) return "blocked"
+      if (persisted.items.length === 0) return "blocked"
+      const result = commitDeliberateUnlocked([])
+      const after = persistedCart()
+      return result === "applied" && after && after.items.length === 0 &&
+        after.cart_continuity_id === store.getState().cart_continuity_id
+        ? "applied" : "persistence-failed"
+    },
+    readCartForAutomaticCleanup: (): CartItem[] | null => {
+      if (!hasHydrated() || controller.health.getSnapshot().status !== "healthy") return null
+      // This controller's adapter is synchronous; fail closed if a caller
+      // supplies a different asynchronous PersistStorage implementation.
+      const stored = controller.storage.getItem(CART_STORAGE_KEY)
+      if (stored && "then" in stored) return null
+      const persisted = stored as { version: number; state: unknown } | null
+      if (controller.health.getSnapshot().status !== "healthy" ||
+        !persisted || persisted.version !== CART_PERSISTENCE_VERSION ||
+        !persisted.state || typeof persisted.state !== "object" ||
+        !Array.isArray((persisted.state as { items?: unknown }).items)) return null
+      return normalizeCartItemsV2((persisted.state as { items: unknown[] }).items, true)
+    },
+  })
 }
 
 export const cartPersistenceController = createCartPersistStorage()
@@ -506,8 +888,27 @@ export function getServerCartPersistenceSnapshot(): CartPersistenceHealth {
   return SERVER_PERSISTENCE_HEALTH
 }
 
+export function subscribeToReviewedVerification(onStoreChange: () => void) {
+  return useCartStore.subscribeReviewedVerification(onStoreChange)
+}
+
+export function getReviewedVerificationRevision(): number {
+  return useCartStore.getReviewedVerificationRevision()
+}
+
+export function getServerReviewedVerificationRevision(): number {
+  return 0
+}
+
 if (typeof window !== "undefined") {
   void Promise.resolve(useCartStore.persist.rehydrate()).catch(() => {
     // The storage controller exposes read failures through its health store.
+  })
+  window.addEventListener?.("storage", (event) => {
+    if (event.key !== CART_STORAGE_KEY) return
+    useCartStore.getState().cancelPriceRefresh()
+    void Promise.resolve(useCartStore.persist.rehydrate()).catch(() => {
+      // A later deliberate action can recheck storage health.
+    })
   })
 }

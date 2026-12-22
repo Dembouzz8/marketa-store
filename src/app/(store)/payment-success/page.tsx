@@ -20,15 +20,16 @@ import {
 } from "react"
 
 import { Button } from "@/components/ui/button"
+import { createSupabaseBrowserClient } from "@/lib/supabase-browser"
+import { readReviewedRecoveryForAccount } from "@/lib/reviewed-recovery"
+import { withReviewedCheckoutLock } from "@/lib/reviewed-checkout-coordination"
+import { settleReviewedConfirmedCart } from "@/lib/reviewed-payment-cleanup"
+import { withCartWriteLock } from "@/lib/cart-storage"
 import {
   createCartFingerprint,
   getPaymentStatus,
   isOrderId,
   isPaymentReference,
-  pendingCheckoutMatchesCart,
-  readPendingCheckout,
-  removeCheckoutAttemptForCart,
-  removePendingCheckout,
 } from "@/lib/payment-recovery"
 import {
   getCartHydrationSnapshot,
@@ -77,6 +78,9 @@ function PaymentSuccessContent() {
     callbackIsValid ? "verifying" : "unknown"
   )
   const [verificationRun, setVerificationRun] = useState(0)
+  const [confirmedKey, setConfirmedKey] = useState<string | null>(null)
+  const [authRevision, setAuthRevision] = useState(0)
+  const [cleanupNotice, setCleanupNotice] = useState<string | null>(null)
   const clearCart = useCartStore((state) => state.clearCart)
   const hasHydratedCart = useSyncExternalStore(
     subscribeToCartHydration,
@@ -90,11 +94,45 @@ function PaymentSuccessContent() {
   )
   const completedCheckoutRef = useRef<string | null>(null)
   const celebratedCheckoutRef = useRef<string | null>(null)
+  const accountGenerationRef = useRef(0)
+  const accountIdRef = useRef<string | null>(null)
+  const authReadyRef = useRef(false)
+  const cleanupAuthorizationRef = useRef(new Map<string, {
+    accountGeneration: number
+    cartGeneration: number | null
+  }>())
 
   useEffect(() => {
-    if (!callbackIsValid) return
+    const supabase = createSupabaseBrowserClient()
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      const nextId = session?.user.id ?? null
+      if (!authReadyRef.current) {
+        authReadyRef.current = true
+        setAuthRevision((value) => value + 1)
+      }
+      if (accountIdRef.current === nextId) return
+      accountIdRef.current = nextId
+      accountGenerationRef.current += 1
+      setAuthRevision((value) => value + 1)
+    })
+    return () => { accountGenerationRef.current += 1; subscription.unsubscribe() }
+  }, [])
+
+  useEffect(() => {
+    if (!callbackIsValid || !authReadyRef.current) return
 
     const controller = new AbortController()
+    const accountGeneration = accountGenerationRef.current
+    const checkoutKey = `${orderId}:${reference}`
+    // Keep the first page-lifetime cart identity for this exact callback. A
+    // poll, rerender, or manual status check must not authorize a new cart.
+    if (!cleanupAuthorizationRef.current.has(checkoutKey)) {
+      cleanupAuthorizationRef.current.set(checkoutKey, {
+        accountGeneration,
+        cartGeneration: useCartStore.persist.hasHydrated()
+          ? useCartStore.getCartMutationGeneration() : null,
+      })
+    }
     let retryTimer: ReturnType<typeof setTimeout> | undefined
     let processingPolls = 0
 
@@ -106,9 +144,10 @@ function PaymentSuccessContent() {
           controller.signal
         )
 
-        if (controller.signal.aborted) return
+        if (controller.signal.aborted || accountGeneration !== accountGenerationRef.current) return
 
         if (result.status === "confirmed") {
+          setConfirmedKey(`${orderId}:${reference}`)
           setView("confirmed")
           return
         }
@@ -131,7 +170,7 @@ function PaymentSuccessContent() {
         retryTimer = setTimeout(verify, retryDelay)
       } catch (error) {
         if (
-          !controller.signal.aborted &&
+          !controller.signal.aborted && accountGeneration === accountGenerationRef.current &&
           !(error instanceof DOMException && error.name === "AbortError")
         ) {
           setView("unknown")
@@ -145,10 +184,10 @@ function PaymentSuccessContent() {
       controller.abort()
       if (retryTimer) clearTimeout(retryTimer)
     }
-  }, [callbackIsValid, orderId, reference, verificationRun])
+  }, [authRevision, callbackIsValid, orderId, reference, verificationRun])
 
   useEffect(() => {
-    if (view !== "confirmed") return
+    if (view !== "confirmed" || confirmedKey !== `${orderId}:${reference}`) return
 
     const checkoutKey = `${orderId}:${reference}`
     if (celebratedCheckoutRef.current === checkoutKey) return
@@ -160,59 +199,120 @@ function PaymentSuccessContent() {
       origin: { y: 0.6 },
       colors: ["#f59e0b", "#18181b", "#ffffff", "#10b981"],
     })
-  }, [orderId, reference, view])
+  }, [confirmedKey, orderId, reference, view])
 
   useEffect(() => {
+    const checkoutKey = `${orderId}:${reference}`
+    const authorization = cleanupAuthorizationRef.current.get(checkoutKey)
     if (
-      view !== "confirmed" ||
+      view !== "confirmed" || confirmedKey !== checkoutKey ||
+      !authorization ||
       !hasHydratedCart ||
       persistenceHealth.status !== "healthy"
     ) {
       return
     }
 
-    const checkoutKey = `${orderId}:${reference}`
     let cancelled = false
+    // Hydration reads the already persisted cart. A continuity comparison
+    // below remains the original-purchase proof when hydration finishes later.
+    if (authorization.cartGeneration === null)
+      authorization.cartGeneration = useCartStore.getCartMutationGeneration()
+    const lifecycleCurrent = () => !cancelled &&
+      authorization.accountGeneration === accountGenerationRef.current &&
+      completedCheckoutRef.current !== checkoutKey
 
     const finalizeConfirmedCheckout = async () => {
-      try {
-        await useCartStore.persist.rehydrate()
-      } catch {
+      if (!lifecycleCurrent()) {
         return
       }
 
-      if (cancelled || completedCheckoutRef.current === checkoutKey) {
-        return
-      }
-
+      const coordination = await withReviewedCheckoutLock(async () => {
+      if (!lifecycleCurrent()) return
       if (getCartPersistenceSnapshot().status !== "healthy") return
+      const originalCartCurrent = () =>
+        useCartStore.getCartMutationGeneration() === authorization.cartGeneration
 
-      const pendingCheckout = readPendingCheckout(orderId, reference)
-      if (pendingCheckout) {
-        const currentCartFingerprint = createCartFingerprint(
-          useCartStore.getState().items
-        )
-        if (
-          pendingCheckoutMatchesCart(
-            pendingCheckout,
-            currentCartFingerprint
-          ) &&
-          clearCart() === "applied"
-        ) {
-          completedCheckoutRef.current = checkoutKey
-          removeCheckoutAttemptForCart(pendingCheckout.cart_fingerprint)
-          removePendingCheckout(orderId, reference)
-        }
+      const supabase = createSupabaseBrowserClient()
+      const { data: { user }, error: accountError } = await supabase.auth.getUser()
+      if (!lifecycleCurrent() || accountError || !user ||
+        accountIdRef.current !== user.id) return
+      let storage: Storage
+      try { storage = window.localStorage } catch { return }
+      const reviewed = readReviewedRecoveryForAccount(storage, user.id)
+      if (reviewed.status !== "valid") return
+      const savedOrder = reviewed.record.state === "initialized" ? reviewed.record.outcome.order_id
+        : reviewed.record.state === "confirmed" ? reviewed.record.order_id : null
+      const savedReference = reviewed.record.state === "initialized" ? reviewed.record.outcome.reference
+        : reviewed.record.state === "confirmed" ? reviewed.record.reference : null
+      if (savedOrder !== orderId || savedReference !== reference) return
+      const { data: { user: currentUser }, error: currentError } = await supabase.auth.getUser()
+      if (!lifecycleCurrent() || currentError || currentUser?.id !== user.id ||
+        accountIdRef.current !== user.id) return
+      const persistedProof = () => {
+        if (!lifecycleCurrent() || !originalCartCurrent()) return null
+        const persisted = useCartStore.readPersistedCartContinuity()
+        if (!persisted) return null
+        const current = createCartFingerprint(useCartStore.getState().items)
+        const saved = createCartFingerprint(persisted.items)
+        return current === saved &&
+          useCartStore.getState().cart_continuity_id === persisted.cart_continuity_id
+          ? { fingerprint: current, continuity: persisted.cart_continuity_id } : null
+      }
+      const cartCoordination = await withCartWriteLock(() => settleReviewedConfirmedCart({
+        storage, record: reviewed.record, account_id: user.id, order_id: orderId, reference,
+        cart_ready: () => useCartStore.persist.hasHydrated() &&
+          getCartPersistenceSnapshot().status === "healthy" && lifecycleCurrent(),
+        // The empty fingerprint can never equal a valid identity fingerprint.
+        // A changed generation retains the cart and retires the exact confirmed
+        // evidence without allowing a destructive clear.
+        current_fingerprint: () => originalCartCurrent()
+          ? persistedProof()?.fingerprint ?? null : "",
+        current_continuity: () => originalCartCurrent()
+          ? persistedProof()?.continuity ?? null : null,
+        clear_cart: () => {
+          const proof = persistedProof()
+          return originalCartCurrent() && proof?.continuity && lifecycleCurrent()
+            ? useCartStore.clearCartUnderWriteLock(proof.continuity) : "blocked"
+        },
+        is_current: lifecycleCurrent,
+      }))
+      if (cartCoordination.status !== "acquired") {
+        setCleanupNotice(cartCoordination.status === "contended"
+          ? "Payment is confirmed. Your cart is being updated in another tab. Check Again after it finishes."
+          : "Payment is confirmed. This browser cannot safely coordinate cart cleanup. Your cart was retained.")
+        return
+      }
+      const result = cartCoordination.value
+      if (!lifecycleCurrent()) return
+      if (result === "cleared" || result === "retained_cart" || result === "retired_only") {
+        completedCheckoutRef.current = checkoutKey
+        if (result === "retained_cart")
+          setCleanupNotice("Payment is confirmed. Your current cart was kept because it could not be linked to this order.")
+      } else if (result === "uncertain" || result === "cleared_unretired") {
+        setCleanupNotice("Payment is confirmed, but cart cleanup needs support. Keep this reference and your saved checkout data.")
+      } else if (result === "deferred") {
+        setCleanupNotice("Payment is confirmed. Cart cleanup could not be completed safely; keep your saved checkout data for support.")
+      }
+      })
+      if (lifecycleCurrent() && coordination.status === "contended") {
+        setCleanupNotice("Payment is confirmed. Another tab is processing checkout. Return to that tab or try checking status again after it finishes; keep your saved checkout data.")
+      } else if (lifecycleCurrent() && coordination.status === "unavailable") {
+        setCleanupNotice("Payment is confirmed. This browser cannot safely coordinate cart cleanup across tabs. Keep your saved checkout data and contact support.")
       }
     }
 
-    void finalizeConfirmedCheckout()
+    void finalizeConfirmedCheckout().catch(() => {
+      if (lifecycleCurrent()) setCleanupNotice("Payment is confirmed. Cart cleanup could not be completed safely; keep your saved checkout data for support.")
+    })
 
     return () => {
       cancelled = true
     }
   }, [
     clearCart,
+    authRevision,
+    confirmedKey,
     hasHydratedCart,
     orderId,
     persistenceHealth.status,
@@ -222,11 +322,12 @@ function PaymentSuccessContent() {
 
   const checkAgain = () => {
     if (!callbackIsValid) return
+    setConfirmedKey(null)
     setView("verifying")
     setVerificationRun((current) => current + 1)
   }
 
-  if (view === "confirmed") {
+  if (view === "confirmed" && confirmedKey === `${orderId}:${reference}`) {
     return (
       <PaymentStateShell>
         <motion.div
@@ -246,6 +347,7 @@ function PaymentSuccessContent() {
         <p className="mt-4 text-sm leading-6 text-zinc-600">
           Your order is now ready for the next stage of processing.
         </p>
+        {cleanupNotice && <p role="status" className="mt-3 text-sm text-amber-800">{cleanupNotice}</p>}
         <Reference reference={reference} />
         <Link
           href="/"
@@ -253,6 +355,10 @@ function PaymentSuccessContent() {
         >
           Continue Shopping
         </Link>
+        {cleanupNotice && <button type="button" onClick={checkAgain}
+          className="mt-3 min-h-11 rounded-lg border border-zinc-300 px-6 text-sm font-medium text-zinc-800">
+          Check Again
+        </button>}
       </PaymentStateShell>
     )
   }

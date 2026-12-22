@@ -1,7 +1,7 @@
 "use client"
 
 import { Loader2, Minus, Plus, ShoppingBag, Trash2, X } from "lucide-react"
-import { useMemo, useState, useSyncExternalStore } from "react"
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react"
 
 import { CheckoutModal } from "@/components/checkout-modal"
 import { ProductImage } from "@/components/product-image"
@@ -15,11 +15,12 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet"
 import { createSupabaseBrowserClient } from "@/lib/supabase-browser"
+import { prepareCheckoutSeparation } from "@/lib/checkout-separation"
+import { formatPublicKobo } from "@/lib/public-pricing"
 import {
   calculateCartTotal,
-  cartCheckoutBlockMessage,
+  estimateCartTotal,
   cartPersistenceMessage,
-  evaluateOrdinaryCartCheckout,
   getCartHydrationSnapshot,
   getCartPersistenceSnapshot,
   getServerCartHydrationSnapshot,
@@ -29,7 +30,7 @@ import {
   useCartVisibilityStore,
   useCartStore,
 } from "@/lib/store"
-import { formatNaira, getProductImage } from "@/lib/utils"
+import { getProductImage } from "@/lib/utils"
 
 type CustomerProfileReadiness = {
   full_name: string | null
@@ -46,6 +47,7 @@ export function CartSidebar({
   variantCheckoutEnabled: boolean
 }) {
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false)
+  const [entryAccountId, setEntryAccountId] = useState<string | null>(null)
   const [isCheckingCheckoutAccess, setIsCheckingCheckoutAccess] =
     useState(false)
   const [checkoutGateError, setCheckoutGateError] = useState<string | null>(
@@ -57,8 +59,13 @@ export function CartSidebar({
   const setCartOpen = useCartVisibilityStore((state) => state.setCartOpen)
   const removeItem = useCartStore((state) => state.removeItem)
   const updateQuantity = useCartStore((state) => state.updateQuantity)
+  const refreshPrices = useCartStore((state) => state.refreshPrices)
+  const cancelPriceRefresh = useCartStore((state) => state.cancelPriceRefresh)
+  const [isRefreshing, setIsRefreshing] = useState(false)
+  const [cartActionError, setCartActionError] = useState<string | null>(null)
   const totalItems = useCartStore((state) => state.totalItems())
   const cartTotal = calculateCartTotal(items)
+  const estimatedTotal = estimateCartTotal(items)
   const hasHydratedCart = useSyncExternalStore(
     subscribeToCartHydration,
     getCartHydrationSnapshot,
@@ -69,33 +76,48 @@ export function CartSidebar({
     getCartPersistenceSnapshot,
     getServerCartPersistenceSnapshot
   )
-  const checkoutEvaluation = evaluateOrdinaryCartCheckout(
-    items,
-    hasHydratedCart,
-    persistenceHealth.status,
-    variantCheckoutEnabled
-  )
+  const checkoutStructure = prepareCheckoutSeparation(items, variantCheckoutEnabled)
+  const canEnterCheckout = hasHydratedCart && persistenceHealth.status === "healthy" &&
+    checkoutStructure.status !== "contained"
   const persistenceNotice = cartPersistenceMessage(
     hasHydratedCart,
     persistenceHealth.status
   )
-  const checkoutSafetyNotice = checkoutEvaluation.eligible
-    ? null
-    : cartCheckoutBlockMessage(checkoutEvaluation.reason)
+  const checkoutSafetyNotice = canEnterCheckout ? null : checkoutStructure.status === "contained"
+    ? checkoutStructure.reason === "VARIANT_CART" || checkoutStructure.reason === "MIXED_CART"
+      ? "Products with selected options cannot be purchased yet. Remove them to continue."
+      : "Review the products and quantities in your cart before checkout."
+    : cartPersistenceMessage(hasHydratedCart, persistenceHealth.status)
+
+  useEffect(() => {
+    if (isCartOpen && hasHydratedCart && items.length > 0) void refreshPrices()
+    // Hydration and opening are the only automatic triggers.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasHydratedCart, isCartOpen, refreshPrices])
+
+  useEffect(() => () => cancelPriceRefresh(), [cancelPriceRefresh])
+
+  const handleRefresh = async () => {
+    if (isRefreshing) return
+    setIsRefreshing(true)
+    try { await refreshPrices(undefined, true) }
+    finally { setIsRefreshing(false) }
+  }
+
+  const handleQuantity = async (cartLineId: string, quantity: number) => {
+    const result = await updateQuantity(cartLineId, quantity)
+    setCartActionError(result === "invalid"
+      ? "This quantity exceeds current stock or the cart money limit."
+      : result === "applied" ? null : "Your saved cart could not be updated safely.")
+  }
 
   const handleProceedToCheckout = async () => {
     if (isCheckingCheckoutAccess) return
 
-    const currentEvaluation = evaluateOrdinaryCartCheckout(
-      useCartStore.getState().items,
-      useCartStore.persist.hasHydrated(),
-      getCartPersistenceSnapshot().status,
-      variantCheckoutEnabled
-    )
-    if (!currentEvaluation.eligible) {
-      setCheckoutGateError(
-        cartCheckoutBlockMessage(currentEvaluation.reason)
-      )
+    const currentStructure = prepareCheckoutSeparation(useCartStore.getState().items, variantCheckoutEnabled)
+    if (!useCartStore.persist.hasHydrated() || getCartPersistenceSnapshot().status !== "healthy" ||
+      currentStructure.status === "contained") {
+      setCheckoutGateError("Review your cart before checkout.")
       return
     }
 
@@ -133,7 +155,7 @@ export function CartSidebar({
         return
       }
 
-      if (!user) {
+      if (!user || session.user.id !== user.id) {
         setCheckoutGateError(
           "We couldn't verify your account right now. Please try again."
         )
@@ -159,19 +181,14 @@ export function CartSidebar({
         return
       }
 
-      const finalEvaluation = evaluateOrdinaryCartCheckout(
-        useCartStore.getState().items,
-        useCartStore.persist.hasHydrated(),
-        getCartPersistenceSnapshot().status,
-        variantCheckoutEnabled
-      )
-      if (!finalEvaluation.eligible) {
-        setCheckoutGateError(
-          cartCheckoutBlockMessage(finalEvaluation.reason)
-        )
+      const finalStructure = prepareCheckoutSeparation(useCartStore.getState().items, variantCheckoutEnabled)
+      if (!useCartStore.persist.hasHydrated() || getCartPersistenceSnapshot().status !== "healthy" ||
+        finalStructure.status === "contained") {
+        setCheckoutGateError("Review your cart before checkout.")
         return
       }
 
+      setEntryAccountId(user.id)
       setCartOpen(false)
       setIsCheckoutOpen(true)
     } catch {
@@ -222,6 +239,15 @@ export function CartSidebar({
               {persistenceNotice}
             </div>
           )}
+          {items.length > 0 && (
+            <div className="mx-4 mt-3 flex items-center justify-between text-xs text-zinc-500">
+              <span>Prices are checked when you open the cart.</span>
+              <button type="button" onClick={handleRefresh} disabled={isRefreshing}
+                className="font-medium text-amber-700 hover:text-amber-800 disabled:opacity-50">
+                {isRefreshing ? "Checking..." : "Refresh prices"}
+              </button>
+            </div>
+          )}
 
           {items.length === 0 ? (
             <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto overscroll-contain px-6 text-center touch-pan-y [-webkit-overflow-scrolling:touch]">
@@ -239,6 +265,8 @@ export function CartSidebar({
               >
                 Continue Shopping
               </Button>
+              <Button type="button" variant="outline" onClick={() => { setEntryAccountId(null); setCartOpen(false); setIsCheckoutOpen(true) }}
+                className="mt-3 rounded-lg">Recover an existing checkout</Button>
             </div>
           ) : (
             <>
@@ -261,8 +289,33 @@ export function CartSidebar({
                                 {item.product.name}
                               </p>
                               <p className="text-sm text-amber-600">
-                                {formatNaira(item.product.price)}
+                                {item.unit_amount_kobo === null ? "Price unavailable"
+                                  : formatPublicKobo(item.unit_amount_kobo)}
+                                {item.price_status !== "current" && item.unit_amount_kobo !== null
+                                  ? " · Last known estimate" : ""}
                               </p>
+                              {item.unit_amount_kobo !== null && (
+                                <p className="text-xs text-zinc-600">
+                                  Subtotal: {formatPublicKobo(item.unit_amount_kobo * item.quantity)}
+                                </p>
+                              )}
+                              {item.price_change_from_kobo !== undefined && (
+                                <p role="status" className="mt-1 text-xs text-amber-700">
+                                  Price updated from {formatPublicKobo(item.price_change_from_kobo)}.
+                                </p>
+                              )}
+                              {item.availability === "retry" && (
+                                <p className="mt-1 text-xs text-amber-700">Price check failed. Try refreshing.</p>
+                              )}
+                              {item.availability === "unavailable" && (
+                                <p className="mt-1 text-xs text-red-600">This exact item is unavailable.</p>
+                              )}
+                              {item.availability === "sold_out" && (
+                                <p className="mt-1 text-xs text-red-600">This exact item is sold out.</p>
+                              )}
+                              {item.availability === "low_stock" && (
+                                <p className="mt-1 text-xs text-amber-700">Stock changed. Reduce quantity to continue.</p>
+                              )}
                               {item.kind === "variant" && (
                                 <p className="mt-1 text-xs leading-5 text-zinc-500">
                                   {item.variant.selected_options
@@ -276,7 +329,7 @@ export function CartSidebar({
                             </div>
                             <button
                               type="button"
-                              onClick={() => removeItem(item.cartLineId)}
+                              onClick={() => { void removeItem(item.cartLineId) }}
                               className="text-red-400 transition-colors hover:text-red-600"
                               aria-label={`Remove ${item.product.name}`}
                             >
@@ -287,7 +340,7 @@ export function CartSidebar({
                             <button
                               type="button"
                               onClick={() =>
-                                updateQuantity(
+                                handleQuantity(
                                   item.cartLineId,
                                   item.quantity - 1
                                 )
@@ -303,7 +356,7 @@ export function CartSidebar({
                             <button
                               type="button"
                               onClick={() =>
-                                updateQuantity(
+                                handleQuantity(
                                   item.cartLineId,
                                   item.quantity + 1
                                 )
@@ -333,13 +386,20 @@ export function CartSidebar({
                 <div className="flex items-center justify-between">
                   <span className="text-sm text-zinc-500">Subtotal</span>
                   <span className="text-lg font-bold text-zinc-900">
-                    {cartTotal.valid
-                      ? formatNaira(cartTotal.total)
-                      : "Unavailable"}
+                    {cartTotal.valid ? formatPublicKobo(Number(cartTotal.totalKobo))
+                      : estimatedTotal.complete
+                        ? `${formatPublicKobo(Number(estimatedTotal.totalKobo))} ${cartTotal.reason === "OVER_LIMIT" ? "over limit" : "estimated"}`
+                        : "Unavailable"}
                   </span>
                 </div>
+                {!cartTotal.valid && cartTotal.reason === "OVER_LIMIT" && (
+                  <p role="status" className="text-xs text-red-600">
+                    The current cart exceeds the money limit. Reduce quantity or remove an item.
+                  </p>
+                )}
+                {cartActionError && <p role="alert" className="text-xs text-red-600">{cartActionError}</p>}
                 <p className="text-xs text-zinc-500">
-                  Shipping calculated at checkout
+                    Delivery address is collected at checkout
                 </p>
                 {checkoutGateError && (
                   <p
@@ -365,7 +425,7 @@ export function CartSidebar({
                   type="button"
                   onClick={handleProceedToCheckout}
                   disabled={
-                    isCheckingCheckoutAccess || !checkoutEvaluation.eligible
+                    isCheckingCheckoutAccess || !canEnterCheckout
                   }
                   className="h-auto w-full rounded-lg bg-amber-500 py-3 font-semibold text-zinc-900 hover:bg-amber-400"
                 >
@@ -381,6 +441,8 @@ export function CartSidebar({
                     "Proceed to Checkout"
                   )}
                 </Button>
+                <Button type="button" variant="outline" onClick={() => { setEntryAccountId(null); setCartOpen(false); setIsCheckoutOpen(true) }}
+                  className="w-full rounded-lg">Recover an existing checkout</Button>
                 <Button
                   type="button"
                   variant="ghost"
@@ -399,6 +461,7 @@ export function CartSidebar({
         open={isCheckoutOpen}
         onOpenChange={setIsCheckoutOpen}
         variantCheckoutEnabled={variantCheckoutEnabled}
+        entryAccountId={entryAccountId}
       />
     </>
   )

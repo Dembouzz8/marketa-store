@@ -9,6 +9,7 @@ import {
 } from "@/components/vendor/variant-publication-panel"
 import { createSupabaseServerClient } from "@/lib/supabase-server"
 import { parseVendorCategories } from "@/lib/vendor-categories"
+import { parsePricedBasicVariants } from "@/lib/vendor/variant-pricing"
 import type { ProductVariant, VendorProduct } from "@/types"
 
 function getPublicationState(
@@ -89,7 +90,9 @@ export default async function EditProductPage({
       supabase
         .from("product_variants")
         .select(
-          "id, product_id, vendor_id, size, colour, size_normalized, colour_normalized, stock, stock_version, is_active, created_at, updated_at"
+          product.variant_mode === "options"
+            ? "id, product_id, vendor_id, size, colour, size_normalized, colour_normalized, stock, stock_version, is_active, created_at, updated_at"
+            : "id, product_id, vendor_id, size, colour, size_normalized, colour_normalized, stock, stock_version, is_active, created_at, updated_at, price_override"
         )
         .eq("product_id", product.id)
         .eq("vendor_id", vendor.id)
@@ -102,17 +105,27 @@ export default async function EditProductPage({
         : Promise.resolve({ data: null, error: null }),
     ])
 
-  const variants = (variantsResponse.data ?? []) as ProductVariant[]
+  const basicVariants = product.variant_mode === "options" || variantsResponse.error
+    ? null
+    : parsePricedBasicVariants(variantsResponse.data, product.id, vendor.id)
+  const variants: ProductVariant[] | null = variantsResponse.error
+    ? null
+    : product.variant_mode === "options"
+      ? (variantsResponse.data as unknown as ProductVariant[] | null)
+      : basicVariants
+  const variantsLoadFailed = variants === null
   const categoryOptions = referenceResponse.error
     ? null
     : parseVendorCategories(referenceResponse.data)
   const isVariantProduct = product.variant_mode !== "none"
   const publicationUiEnabled =
     process.env.VARIANT_PUBLICATION_UI_ENABLED === "true"
+  const priceWritesEnabled =
+    process.env.VENDOR_VARIANT_PRICE_WRITES_ENABLED === "true"
   const publicationState = getPublicationState(
     product,
-    variants,
-    Boolean(variantsResponse.error)
+    variants ?? [],
+    variantsLoadFailed
   )
 
   async function handleSuccess() {
@@ -124,6 +137,7 @@ export default async function EditProductPage({
     <div className="space-y-6">
       <h1 className="text-2xl font-semibold text-zinc-900">Edit Product</h1>
       <ProductForm
+        key={product.id}
         product={product}
         vendorId={vendor.id}
         onSuccess={handleSuccess}
@@ -134,16 +148,17 @@ export default async function EditProductPage({
           productId={product.id}
           publicationState={publicationState}
           enabled={publicationUiEnabled}
-          combinationCount={variants.length}
-          hasAvailableStock={variants.some((variant) => variant.stock > 0)}
+          combinationCount={variants?.length ?? 0}
+          hasAvailableStock={variants?.some((variant) => variant.stock > 0) ?? false}
         />
       ) : null}
       {product.variant_mode !== "options" ? (
         <ProductVariantsManager
           key={`legacy:${product.id}:${product.variant_mode}`}
           product={product}
-          initialVariants={variants}
-          initialLoadFailed={Boolean(variantsResponse.error)}
+          initialVariants={basicVariants ?? []}
+          initialLoadFailed={basicVariants === null}
+          priceWritesEnabled={priceWritesEnabled}
         />
       ) : null}
       {shouldLoadUniversalOptions ? (
@@ -155,6 +170,7 @@ export default async function EditProductPage({
           initialLoadFailed={Boolean(
             referenceResponse.error || configurationResponse.error
           )}
+          priceWritesEnabled={priceWritesEnabled}
         />
       ) : null}
     </div>

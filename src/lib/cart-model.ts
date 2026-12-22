@@ -1,10 +1,19 @@
+import {
+  isPricedDetailSnapshotConsistent,
+  parseCataloguePrice,
+  parsePricedPublicVariantProjection,
+  parsePublicKobo,
+  parsePublicNaira,
+  toStructuralPublicVariantProjection,
+} from "@/lib/public-pricing"
 import { parsePublicProductVariantProjection } from "@/lib/public-product-variants"
 import type {
+  CartItem,
   CartItemV1,
   CartProductSnapshot,
   OrdinaryCartItem,
   PublicProductVariantMode,
-  PublicProductVariantProjection,
+  PricedPublicProductVariantProjection,
   SelectedOptionSnapshot,
   StorefrontProduct,
   VariantCartItem,
@@ -12,6 +21,11 @@ import type {
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+/** Browser-local opaque revision, unrelated to product or request identity. */
+export function validCartContinuity(value: unknown): value is string {
+  return typeof value === "string" && UUID_PATTERN.test(value) &&
+    value === value.toLowerCase()
+}
 const PUBLIC_VARIANT_MODES = [
   "size",
   "colour",
@@ -21,9 +35,7 @@ const PUBLIC_VARIANT_MODES = [
 const MAX_QUANTITY = 99
 const MAX_STOCK_SNAPSHOT = 2_147_483_647
 const EXACT_PRICE_PATTERN = /^(0|[1-9][0-9]*)(?:\.([0-9]{1,2}))?$/
-const MAX_NUMERIC_12_2_KOBO = BigInt("999999999999")
-const MAX_LINE_UNIT_PRICE_KOBO =
-  MAX_NUMERIC_12_2_KOBO / BigInt(MAX_QUANTITY)
+export const MAX_CART_MONEY_KOBO = BigInt("999999999999")
 
 export interface BuildOrdinaryCartItemInput {
   product: StorefrontProduct
@@ -32,7 +44,7 @@ export interface BuildOrdinaryCartItemInput {
 
 export interface BuildVariantCartItemInput {
   product: StorefrontProduct
-  projection: PublicProductVariantProjection
+  projection: PricedPublicProductVariantProjection
   variantId: string
   quantity: number
 }
@@ -75,12 +87,7 @@ function parseDisplayPriceToKobo(value: unknown): bigint | null {
   const fractional = BigInt((match[2] ?? "").padEnd(2, "0"))
   const kobo = whole * BigInt(100) + fractional
 
-  // Checkout totals use numeric(12,2). A single line must remain
-  // representable at every supported quantity from 1 through 99.
-  if (
-    kobo > MAX_LINE_UNIT_PRICE_KOBO ||
-    Number(kobo) / 100 !== value
-  ) {
+  if (kobo > MAX_CART_MONEY_KOBO || Number(kobo) / 100 !== value) {
     return null
   }
 
@@ -119,7 +126,7 @@ function normalizeRequestedQuantity(value: unknown): number | null {
 }
 
 function normalizeProductSnapshot(value: unknown): CartProductSnapshot | null {
-  if (!isRecord(value) || !isProductName(value.name) || !isDisplayPrice(value.price)) {
+  if (!isRecord(value) || !isProductName(value.name)) {
     return null
   }
 
@@ -127,7 +134,7 @@ function normalizeProductSnapshot(value: unknown): CartProductSnapshot | null {
   const images = normalizeImages(value.images)
   if (!id || !images) return null
 
-  return { id, name: value.name, price: value.price, images }
+  return { id, name: value.name, price: isDisplayPrice(value.price) ? value.price : null, images }
 }
 
 function expectedAxisCount(mode: PublicProductVariantMode): number | null {
@@ -205,8 +212,8 @@ function selectedOptionIdentity(options: SelectedOptionSnapshot[]): string {
 }
 
 function variantSnapshotsAgree(
-  left: VariantCartItem,
-  right: VariantCartItem
+  left: Extract<CartItemV1, {kind: "variant"}>,
+  right: Extract<CartItemV1, {kind: "variant"}>
 ): boolean {
   return (
     left.variant.variant_mode === right.variant.variant_mode &&
@@ -247,7 +254,7 @@ function mergeNormalizedItems(items: CartItemV1[]): CartItemV1[] {
   return merged
 }
 
-function normalizeOrdinaryV1(value: Record<string, unknown>): OrdinaryCartItem | null {
+function normalizeOrdinaryV1(value: Record<string, unknown>): Extract<CartItemV1, {kind: "ordinary"}> | null {
   const product = normalizeProductSnapshot(value.product)
   const quantity = normalizeRequestedQuantity(value.quantity)
   if (!product || !quantity || !isStockSnapshot(value.stock_snapshot)) {
@@ -266,7 +273,7 @@ function normalizeOrdinaryV1(value: Record<string, unknown>): OrdinaryCartItem |
   }
 }
 
-function normalizeVariantV1(value: Record<string, unknown>): VariantCartItem | null {
+function normalizeVariantV1(value: Record<string, unknown>): Extract<CartItemV1, {kind: "variant"}> | null {
   const product = normalizeProductSnapshot(value.product)
   const quantity = normalizeRequestedQuantity(value.quantity)
   if (!product || !quantity || !isRecord(value.variant)) return null
@@ -340,10 +347,16 @@ export function buildOrdinaryCartItem(input: unknown): OrdinaryCartItem | null {
 
   const productSnapshot = normalizeProductSnapshot(product)
   const normalizedQuantity = normalizeRequestedQuantity(quantity)
+  const cataloguePrice = parseCataloguePrice(product)
+  const unitAmount = parsePublicNaira(product.price)
   if (
     !productSnapshot ||
     !normalizedQuantity ||
-    !isStockSnapshot(product.stock)
+    normalizedQuantity !== quantity ||
+    !isStockSnapshot(product.stock) || product.stock < normalizedQuantity ||
+    cataloguePrice.kind !== "fixed" || unitAmount === null ||
+    cataloguePrice.minKobo !== unitAmount ||
+    BigInt(unitAmount) * BigInt(normalizedQuantity) > MAX_CART_MONEY_KOBO
   ) {
     return null
   }
@@ -357,6 +370,8 @@ export function buildOrdinaryCartItem(input: unknown): OrdinaryCartItem | null {
     product: productSnapshot,
     quantity: normalizedQuantity,
     stock_snapshot: product.stock,
+    unit_amount_kobo: unitAmount,
+    price_status: "current",
   }
 }
 
@@ -383,18 +398,27 @@ export function buildVariantCartItem(input: unknown): VariantCartItem | null {
     return null
   }
 
-  const projection = parsePublicProductVariantProjection(
+  const projection = parsePricedPublicVariantProjection(
     input.projection,
     productId
   )
-  if (!projection || projection.variant_mode !== product.variant_mode) return null
+  if (!projection || projection.variant_mode !== product.variant_mode
+    || !isPricedDetailSnapshotConsistent(product as unknown as StorefrontProduct, projection)
+    || parsePublicNaira(product.price) === null) return null
+
+  const structure = parsePublicProductVariantProjection(
+    toStructuralPublicVariantProjection(projection), productId
+  )
+  if (!structure) return null
 
   const combination = projection.combinations.find(
     (candidate) => candidate.variant_id === normalizedVariantId
   )
   if (
-    !combination ||
-    combination.stock <= 0
+    !combination || combination.stock < normalizedQuantity ||
+    normalizedQuantity !== input.quantity ||
+    parsePublicKobo(combination.unit_amount_kobo) === null ||
+    BigInt(combination.unit_amount_kobo!) * BigInt(normalizedQuantity) > MAX_CART_MONEY_KOBO
   ) {
     return null
   }
@@ -426,6 +450,8 @@ export function buildVariantCartItem(input: unknown): VariantCartItem | null {
     cartLineId,
     product: productSnapshot,
     quantity: normalizedQuantity,
+    unit_amount_kobo: combination.unit_amount_kobo,
+    price_status: "current",
     variant: {
       product_id: productId,
       variant_id: normalizedVariantId,
@@ -437,10 +463,10 @@ export function buildVariantCartItem(input: unknown): VariantCartItem | null {
 }
 
 /** Converts untrusted version-0 `{ product, quantity }` entries. */
-export function normalizeLegacyCartItems(value: unknown): OrdinaryCartItem[] {
+export function normalizeLegacyCartItems(value: unknown): Extract<CartItemV1, {kind: "ordinary"}>[] {
   if (!Array.isArray(value)) return []
 
-  const normalized: OrdinaryCartItem[] = []
+  const normalized: Extract<CartItemV1, {kind: "ordinary"}>[] = []
   for (const candidate of value) {
     if (!isRecord(candidate) || !isRecord(candidate.product)) continue
 
@@ -466,7 +492,7 @@ export function normalizeLegacyCartItems(value: unknown): OrdinaryCartItem[] {
   }
 
   return mergeNormalizedItems(normalized).filter(
-    (item): item is OrdinaryCartItem => item.kind === "ordinary"
+    (item): item is Extract<CartItemV1, {kind: "ordinary"}> => item.kind === "ordinary"
   )
 }
 
@@ -487,4 +513,68 @@ export function normalizeCartItemsV1(value: unknown): CartItemV1[] {
   }
 
   return mergeNormalizedItems(normalized)
+}
+
+/** Version-2 money is display evidence, never authority after hydration. */
+export function normalizeCartItemsV2(value: unknown, hydrate = false): CartItem[] {
+  if (!Array.isArray(value)) return []
+  const normalized: CartItem[] = []
+  const indices = new Map<string, number>()
+  for (const candidate of value) {
+    if (!isRecord(candidate)) continue
+    const identity = normalizeCartItemsV1([candidate])[0]
+    if (!identity) continue
+    const amount = typeof candidate.unit_amount_kobo === "number"
+      ? parsePublicKobo(candidate.unit_amount_kobo) : null
+    const priceStatus = candidate.price_status === "current" && !hydrate && amount !== null
+      ? "current" : candidate.price_status === "unavailable" ? "unavailable" : "unverified"
+    const availability = ["available", "unavailable", "sold_out", "low_stock", "retry"]
+      .includes(String(candidate.availability)) && !hydrate
+      ? candidate.availability as CartItem["availability"] : undefined
+    const priceChange = !hydrate ? parsePublicKobo(candidate.price_change_from_kobo) : null
+    const next = { ...identity, unit_amount_kobo: amount,
+      price_status: amount === null && candidate.price_status === "unavailable"
+        ? "unavailable" : amount === null ? "unverified" : priceStatus,
+      ...(availability ? { availability } : {}),
+      ...(priceChange !== null ? { price_change_from_kobo: priceChange } : {}),
+    } as CartItem
+    const index = indices.get(identity.cartLineId)
+    if (index !== undefined) {
+      const existing = normalized[index]
+      if (!existing || existing.kind !== next.kind ||
+        (existing.kind === "variant" && next.kind === "variant" &&
+          !variantSnapshotsAgree(existing, next))) continue
+      const quantity = existing.quantity + next.quantity
+      if (quantity > MAX_QUANTITY) continue
+      normalized[index] = { ...existing, quantity,
+        unit_amount_kobo: existing.unit_amount_kobo === next.unit_amount_kobo
+          ? existing.unit_amount_kobo : null,
+        price_status: "unverified",
+        price_change_from_kobo: undefined,
+      } as CartItem
+      continue
+    }
+    indices.set(identity.cartLineId, normalized.length)
+    normalized.push(next)
+  }
+  return normalized
+}
+
+export function migrateCartItemsToV2(value: unknown, version: 0 | 1): CartItem[] {
+  const items = version === 0 ? normalizeLegacyCartItems(value) : normalizeCartItemsV1(value)
+  return items.map((item) => ({ ...item, unit_amount_kobo: null,
+    price_status: "unverified" as const }))
+}
+
+/** Safe normalization may merge duplicate identities, but must retain every quantity. */
+export function legacyCartMigrationIsLossless(value: unknown, version: 0 | 1): boolean {
+  if (!Array.isArray(value)) return false
+  const normalize = version === 0 ? normalizeLegacyCartItems : normalizeCartItemsV1
+  let originalQuantity = 0
+  for (const candidate of value) {
+    const item = normalize([candidate])[0]
+    if (!item || !isRecord(candidate) || candidate.quantity !== item.quantity) return false
+    originalQuantity += item.quantity
+  }
+  return normalize(value).reduce((sum, item) => sum + item.quantity, 0) === originalQuantity
 }

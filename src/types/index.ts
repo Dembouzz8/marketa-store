@@ -56,6 +56,17 @@ export interface StorefrontProduct extends Product {
   variant_mode: ProductVariantMode
   available_stock: number
   has_in_stock_combination: boolean
+  catalogue_min_amount_kobo: number | string | null
+  catalogue_max_amount_kobo: number | string | null
+}
+
+export interface PricedPublicProductVariantCombination extends PublicProductVariantCombination {
+  unit_amount_kobo: number | null
+}
+
+export interface PricedPublicProductVariantProjection
+  extends Omit<PublicProductVariantProjection, "combinations"> {
+  combinations: PricedPublicProductVariantCombination[]
 }
 
 export interface VendorProduct extends Product {
@@ -138,6 +149,11 @@ export interface VendorProductOptionVariant {
   selected_value_ids: string[]
 }
 
+// VP-D1 read contracts; existing vendor managers still use their pre-pricing shapes.
+export interface PricedVendorProductOptionVariant extends VendorProductOptionVariant {
+  price_override: number | null
+}
+
 export interface VendorProductOptionConfiguration {
   product_id: string
   category_code: string | null
@@ -146,6 +162,11 @@ export interface VendorProductOptionConfiguration {
   parent_stock: number
   axes: VendorProductOptionAxis[]
   variants: VendorProductOptionVariant[]
+}
+
+export interface PricedVendorProductOptionConfiguration
+  extends Omit<VendorProductOptionConfiguration, "variants"> {
+  variants: PricedVendorProductOptionVariant[]
 }
 
 export interface ProductVariant {
@@ -161,6 +182,10 @@ export interface ProductVariant {
   is_active: boolean
   created_at: string
   updated_at: string
+}
+
+export interface PricedProductVariant extends ProductVariant {
+  price_override: number | null
 }
 
 export interface PublicVendor {
@@ -186,7 +211,7 @@ export interface CatalogueProduct {
 export interface CartProductSnapshot {
   id: string
   name: string
-  price: number
+  price: number | null
   images: string[]
 }
 
@@ -204,6 +229,12 @@ export interface OrdinaryCartItem {
   product: CartProductSnapshot
   quantity: number
   stock_snapshot: number
+  /** Exact effective selling money; null means no usable price evidence. */
+  unit_amount_kobo: number | null
+  /** Current is transient: persisted carts hydrate as unverified. */
+  price_status: "current" | "unverified" | "unavailable"
+  price_change_from_kobo?: number
+  availability?: "available" | "unavailable" | "sold_out" | "low_stock" | "retry"
 }
 
 export interface VariantCartItem {
@@ -211,6 +242,10 @@ export interface VariantCartItem {
   cartLineId: string
   product: CartProductSnapshot
   quantity: number
+  unit_amount_kobo: number | null
+  price_status: "current" | "unverified" | "unavailable"
+  price_change_from_kobo?: number
+  availability?: "available" | "unavailable" | "sold_out" | "low_stock" | "retry"
   variant: {
     product_id: string
     variant_id: string
@@ -220,10 +255,12 @@ export interface VariantCartItem {
   }
 }
 
-/** Persisted and active version-1 cart contract. */
-export type CartItemV1 = OrdinaryCartItem | VariantCartItem
+/** Historical version-1 display-only cart contract. */
+export type CartItemV1 =
+  | Omit<OrdinaryCartItem, "unit_amount_kobo" | "price_status" | "price_change_from_kobo" | "availability">
+  | Omit<VariantCartItem, "unit_amount_kobo" | "price_status" | "price_change_from_kobo" | "availability">
 
-export type CartItem = CartItemV1
+export type CartItem = OrdinaryCartItem | VariantCartItem
 
 export interface OrdinaryCheckoutIdentity {
   kind: "ordinary"
@@ -254,6 +291,25 @@ export interface VariantCheckoutRequestItem extends OrdinaryCheckoutRequestItem 
 export type CheckoutRequestItem =
   | OrdinaryCheckoutRequestItem
   | VariantCheckoutRequestItem
+
+export interface ReviewedOrdinaryCheckoutRequestItem extends OrdinaryCheckoutRequestItem {
+  reviewed_unit_amount_kobo: number
+}
+
+export interface ReviewedVariantCheckoutRequestItem extends VariantCheckoutRequestItem {
+  reviewed_unit_amount_kobo: number
+}
+
+export type ReviewedCheckoutRequestItem =
+  | ReviewedOrdinaryCheckoutRequestItem
+  | ReviewedVariantCheckoutRequestItem
+
+/** Separate from the historical identity-only CheckoutPayload. */
+export interface ReviewedCheckoutPayload {
+  checkout_attempt_id: string
+  shipping_address: CheckoutFormData["shipping_address"]
+  items: ReviewedCheckoutRequestItem[]
+}
 
 export interface CheckoutFormData {
   shipping_address: {
@@ -293,11 +349,14 @@ export type CheckoutErrorCode =
   | "INSUFFICIENT_STOCK"
   | "VENDOR_UNAVAILABLE"
   | "INVALID_PRODUCT_PRICE"
+  | "PRICE_CHANGED"
+  | "REVIEWED_PRICE_REQUIRED"
   | "INVALID_CHECKOUT_ATTEMPT"
   | "CHECKOUT_ATTEMPT_CONFLICT"
   | "CHECKOUT_INITIALIZING"
   | "CHECKOUT_EXPIRED"
   | "CHECKOUT_ALREADY_CONFIRMED"
+  | "CHECKOUT_PAUSED"
   | "PAYMENT_INITIALIZATION_FAILED"
   | "SERVICE_UNAVAILABLE"
 
@@ -309,6 +368,7 @@ export interface CheckoutSuccessResponse {
     authorization_url: string
     checkout_attempt_id: string
     reused: boolean
+    total_amount_kobo: number
   }
 }
 

@@ -36,12 +36,14 @@ function replaceImport(source, specifier, replacement) {
 }
 
 const parserUrl = moduleUrl(transpile("src/lib/public-product-variants.ts"))
+const pricingUrl = moduleUrl(replaceImport(transpile("src/lib/public-pricing.ts"),
+  "@/lib/public-product-variants", parserUrl))
 const cartModelUrl = moduleUrl(
   replaceImport(
     transpile("src/lib/cart-model.ts"),
     "@/lib/public-product-variants",
     parserUrl
-  )
+  ).replace(/from ["']@\/lib\/public-pricing["']/u, `from "${pricingUrl}"`)
 )
 const cartStorageUrl = moduleUrl(
   replaceImport(
@@ -61,6 +63,9 @@ const checkoutSeparationUrl = moduleUrl(
 let storeSource = transpile("src/lib/store.ts")
 storeSource = replaceImport(storeSource, "@/lib/cart-model", cartModelUrl)
 storeSource = replaceImport(storeSource, "@/lib/cart-storage", cartStorageUrl)
+storeSource = replaceImport(storeSource, "@/lib/public-pricing", pricingUrl)
+storeSource = replaceImport(storeSource, "@/lib/cart-reconciliation",
+  moduleUrl('export const readCurrentCartPrices = async () => new Map()'))
 storeSource = replaceImport(
   storeSource,
   "zustand/middleware",
@@ -113,6 +118,8 @@ function ordinaryItem(productId = ids.productA, quantity = 2) {
     },
     quantity,
     stock_snapshot: 12,
+    unit_amount_kobo: 1_250_050,
+    price_status: "current",
   }
 }
 
@@ -138,6 +145,8 @@ function variantItem({
       images: [],
     },
     quantity,
+    unit_amount_kobo: price * 100,
+    price_status: "current",
     variant: {
       product_id: variantProductId,
       variant_id: variantId,
@@ -336,32 +345,14 @@ test("M: duplicate ordinary or exact variant identities reject", () => {
   )
 })
 
-test("N: the modal re-reads and revalidates the live cart at final preparation", () => {
+test("N: reviewed Pay rechecks the captured display before persisted submission", () => {
   const checkout = read("src/components/checkout-modal.tsx")
-  const paymentStart = checkout.indexOf("const handlePayment = async")
-  const paymentSource = checkout.slice(paymentStart)
-  const sessionRead = paymentSource.indexOf("await supabase.auth.getSession()")
-  const currentRead = paymentSource.indexOf(
-    "const currentItems = useCartStore.getState().items"
-  )
-  const evaluation = paymentSource.indexOf(
-    "evaluateOrdinaryCartCheckout(\n        currentItems"
-  )
-  const preparation = paymentSource.indexOf(
-    "prepareCheckoutSeparation("
-  )
-  const attempt = paymentSource.indexOf(
-    "obtainCheckoutAttempt(cartFingerprint)"
-  )
-  const request = paymentSource.indexOf("await fetch(webhookUrl")
-
-  assert.ok(paymentStart >= 0)
-  assert.ok(sessionRead >= 0 && sessionRead < currentRead)
-  assert.ok(currentRead < evaluation)
-  assert.ok(evaluation < preparation)
-  assert.ok(preparation < attempt)
-  assert.ok(attempt < request)
-  assert.match(paymentSource, /items: checkoutPreparation\.requestItems/u)
+  assert.match(checkout, /const snapshotStillCurrent[\s\S]*reviewedSnapshotMatches\(captured/u)
+  assert.match(checkout, /const handlePayment[\s\S]*verifyAccount\(captured\.account_id, epoch\)[\s\S]*snapshotStillCurrent\(captured, epoch\)/u)
+  assert.match(checkout, /withCartWriteLock\([\s\S]*persistedSnapshotCurrent\(captured, epoch\)/u)
+  assert.match(checkout, /can_continue: \(\) => snapshotStillCurrent\(captured, epoch\)/u)
+  assert.match(checkout, /submitPreparedReviewedAttempt\(/u)
+  assert.doesNotMatch(checkout, /obtainCheckoutAttempt\(|savePendingCheckout\(/u)
 })
 
 test("O: contained preparation has no storage, attempt, or fetch side effects", () => {
@@ -398,10 +389,10 @@ test("O: contained preparation has no storage, attempt, or fetch side effects", 
   }
 
   const checkout = read("src/components/checkout-modal.tsx")
-  assert.match(
-    checkout,
-    /prepareCheckoutSeparation\([\s\S]*status === "contained"[\s\S]*obtainCheckoutAttempt\(cartFingerprint\)[\s\S]*fetch\(webhookUrl/u
-  )
+  const recovery = read("src/lib/reviewed-recovery.ts")
+  assert.match(checkout, /!canPay \|\| !displayedSnapshot/u)
+  assert.match(recovery, /setItem\(REVIEWED_RECOVERY_KEY, raw\)[\s\S]*getItem\(REVIEWED_RECOVERY_KEY\) !== raw/u)
+  assert.doesNotMatch(checkout, /obtainCheckoutAttempt\(/u)
 })
 
 test("P: ordinary checkout attempt reuse and pending recovery remain compatible", () => {
@@ -445,28 +436,31 @@ test("P: ordinary checkout attempt reuse and pending recovery remain compatible"
 
 test("payment-success cleanup still requires matching healthy cart evidence", () => {
   const successSource = read("src/app/(store)/payment-success/page.tsx")
+  const cleanup = read("src/lib/reviewed-payment-cleanup.ts")
   assert.match(successSource, /persistenceHealth\.status !== "healthy"/u)
-  assert.match(successSource, /pendingCheckoutMatchesCart\(/u)
-  assert.match(successSource, /clearCart\(\) === "applied"/u)
-  assert.match(
-    successSource,
-    /pendingCheckoutMatchesCart[\s\S]*clearCart[\s\S]*removePendingCheckout/u
-  )
+  assert.match(successSource, /confirmedKey !== checkoutKey/u)
+  assert.match(successSource, /supabase\.auth\.getUser\(\)/u)
+  assert.match(successSource, /settleReviewedConfirmedCart\(/u)
+  assert.match(cleanup, /fingerprint !== confirmed\.identity_only_cart_fingerprint/u)
+  assert.match(cleanup, /transitionReviewedRecovery\(storage, confirmed, started\)/u)
+  assert.match(cleanup, /input\.clear_cart\(\) !== "applied"/u)
+  assert.match(cleanup, /retireConfirmedReviewedAttempt\(/u)
 })
 
-test("both checkout layers independently enforce the ordinary-cart guard", () => {
+test("both checkout layers independently enforce reviewed preparation guards", () => {
   const sidebar = read("src/components/cart-sidebar.tsx")
   const checkout = read("src/components/checkout-modal.tsx")
 
   assert.match(
     sidebar,
-    /const handleProceedToCheckout[\s\S]*evaluateOrdinaryCartCheckout\([\s\S]*if \(!currentEvaluation\.eligible\)/u
+    /const handleProceedToCheckout[\s\S]*prepareCheckoutSeparation\(useCartStore\.getState\(\)\.items, variantCheckoutEnabled\)[\s\S]*currentStructure\.status === "contained"/u
   )
   assert.match(
     checkout,
-    /const handlePayment[\s\S]*evaluateOrdinaryCartCheckout\([\s\S]*if \(!currentEvaluation\.eligible\)[\s\S]*prepareCheckoutSeparation\(/u
+    /const handlePayment[\s\S]*currentAction\(renderedToken[\s\S]*snapshotStillCurrent\(captured, epoch\)[\s\S]*verifyAccount\(captured\.account_id, epoch\)/u
   )
-  assert.match(checkout, /obtainCheckoutAttempt\(cartFingerprint\)/u)
+  assert.match(checkout, /readLegacyRecovery\(storage\.legacy\)/u)
+  assert.match(checkout, /readReviewedRecoveryForAccount\(storage\.reviewed, account\.id\)/u)
 })
 
 test("variant cart control is opt-in and variant checkout remains disabled", () => {
@@ -474,7 +468,9 @@ test("variant cart control is opt-in and variant checkout remains disabled", () 
   const actions = read("src/components/product-actions.tsx")
   const detailPage = read("src/app/(store)/products/[id]/page.tsx")
 
-  assert.match(selector, /if \(!cartEnabled \|\| !projection \|\| !selectedVariant\) return/u)
+  assert.match(selector, /currentAction\.current !== actionSnapshot \|\| !cartEnabled \|\| !validProjection/u)
+  assert.doesNotMatch(selector, /selectedVariant\.unit_amount_kobo !== parsePublicNaira\(product\.price\)/u)
+  assert.match(selector, /projection: validProjection/u)
   assert.match(selector, /cartEnabled \? \(/u)
   assert.match(detailPage, /process\.env\.CUSTOMER_VARIANT_CART_ENABLED/u)
   assert.doesNotMatch(selector, /Paystack|authorization_url/iu)
@@ -495,8 +491,8 @@ test("checkout gate accepts only exact true and stays server-controlled", () => 
   assert.match(layout, /process\.env\.CUSTOMER_VARIANT_CHECKOUT_ENABLED/u)
   assert.doesNotMatch(layout, /NEXT_PUBLIC_CUSTOMER_VARIANT_CHECKOUT_ENABLED/u)
   assert.match(sidebar, /variantCheckoutEnabled=\{variantCheckoutEnabled\}/u)
-  assert.match(sidebar, /const finalEvaluation = evaluateOrdinaryCartCheckout\(\s*useCartStore\.getState\(\)\.items,\s*useCartStore\.persist\.hasHydrated\(\),\s*getCartPersistenceSnapshot\(\)\.status,\s*variantCheckoutEnabled\s*\)/u)
-  assert.match(modal, /prepareCheckoutSeparation\([\s\S]*variantCheckoutEnabled/u)
+  assert.match(sidebar, /prepareCheckoutSeparation\(useCartStore\.getState\(\)\.items, variantCheckoutEnabled\)/u)
+  assert.match(modal, /variant_checkout_enabled: variantCheckoutEnabled/u)
   assert.match(edge, /Deno\.env\.get\("VARIANT_CHECKOUT_ENABLED"\) === "true"/u)
   assert.match(edge, /if \(!variantCheckoutAllowed\(items\)\)/u)
 })

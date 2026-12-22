@@ -22,6 +22,7 @@ const ITEM_FIELDS = new Set([
   "product_id",
   "product_variant_id",
   "quantity",
+  "reviewed_unit_amount_kobo",
 ])
 const NIGERIAN_STATES = new Set([
   "Abia",
@@ -84,11 +85,14 @@ type CheckoutErrorCode =
   | "INSUFFICIENT_STOCK"
   | "VENDOR_UNAVAILABLE"
   | "INVALID_PRODUCT_PRICE"
+  | "PRICE_CHANGED"
+  | "REVIEWED_PRICE_REQUIRED"
   | "INVALID_CHECKOUT_ATTEMPT"
   | "CHECKOUT_ATTEMPT_CONFLICT"
   | "CHECKOUT_INITIALIZING"
   | "CHECKOUT_EXPIRED"
   | "CHECKOUT_ALREADY_CONFIRMED"
+  | "CHECKOUT_PAUSED"
   | "PAYMENT_INITIALIZATION_FAILED"
   | "SERVICE_UNAVAILABLE"
 
@@ -96,6 +100,7 @@ type ValidatedItem = {
   product_id: string
   product_variant_id?: string
   quantity: number
+  reviewed_unit_amount_kobo?: number
 }
 
 type ValidatedCheckout = {
@@ -106,6 +111,7 @@ type ValidatedCheckout = {
     state: string
   }
   items: ValidatedItem[]
+  mode: "legacy" | "reviewed_v1"
 }
 
 type TrustedCustomer = {
@@ -156,6 +162,7 @@ function successResponse(data: {
   authorization_url: string
   checkout_attempt_id: string
   reused: boolean
+  total_amount_kobo: number
 }) {
   return new Response(JSON.stringify({ ok: true, data }), {
     status: 200,
@@ -215,6 +222,15 @@ function variantCheckoutAllowed(items: ValidatedItem[]): boolean {
     return Deno.env.get("VARIANT_CHECKOUT_ENABLED") === "true"
   } catch {
     return false
+  }
+}
+
+function checkoutPaused(): boolean {
+  try {
+    const value = Deno.env.get("CHECKOUT_PAUSED")
+    return value !== undefined && value !== "false"
+  } catch {
+    return true
   }
 }
 
@@ -281,6 +297,14 @@ function classifyTrustedConstructionError(
     isPlainObject(value) && typeof value.message === "string"
       ? value.message
       : ""
+
+  if (code === "PZ201" && message === "Reviewed checkout price is stale.") {
+    return {
+      code: "PRICE_CHANGED",
+      message: "One or more product prices have changed. Review the updated prices before continuing.",
+      status: 409,
+    }
+  }
 
   if (code === "23505") {
     return {
@@ -476,12 +500,19 @@ function validateCheckout(value: unknown): ValidationResult {
   }
 
   const items: ValidatedItem[] = []
-  const lineIdentities = new Set<string>()
+  const lineIdentities = new Map<string, ValidatedItem>()
+  const mode = value.items.some(
+    (item) => isPlainObject(item) &&
+      Object.prototype.hasOwnProperty.call(item, "reviewed_unit_amount_kobo")
+  ) ? "reviewed_v1" : "legacy"
 
   for (const item of value.items) {
     const hasVariantIdentity =
       isPlainObject(item) &&
       Object.prototype.hasOwnProperty.call(item, "product_variant_id")
+    const hasReviewedPrice =
+      isPlainObject(item) &&
+      Object.prototype.hasOwnProperty.call(item, "reviewed_unit_amount_kobo")
     if (
       !isPlainObject(item) ||
       Object.keys(item).some((field) => !ITEM_FIELDS.has(field)) ||
@@ -493,7 +524,13 @@ function validateCheckout(value: unknown): ValidationResult {
       typeof item.quantity !== "number" ||
       !Number.isInteger(item.quantity) ||
       item.quantity < 1 ||
-      item.quantity > MAX_QUANTITY
+      item.quantity > MAX_QUANTITY ||
+      (mode === "reviewed_v1" && !hasReviewedPrice) ||
+      (hasReviewedPrice &&
+        (typeof item.reviewed_unit_amount_kobo !== "number" ||
+          !Number.isSafeInteger(item.reviewed_unit_amount_kobo) ||
+          item.reviewed_unit_amount_kobo < 1 ||
+          item.reviewed_unit_amount_kobo > Number(MAX_TRUSTED_TOTAL_KOBO)))
     ) {
       return {
         ok: false,
@@ -508,28 +545,31 @@ function validateCheckout(value: unknown): ValidationResult {
       ? (item.product_variant_id as string).toLowerCase()
       : undefined
     const lineIdentity = `${productId}:${productVariantId ?? "ordinary"}`
-    if (lineIdentities.has(lineIdentity)) {
+    const existingLine = lineIdentities.get(lineIdentity)
+    if (existingLine && (mode === "legacy" ||
+      existingLine.reviewed_unit_amount_kobo !== item.reviewed_unit_amount_kobo ||
+      existingLine.quantity + item.quantity > MAX_QUANTITY)) {
       return {
         ok: false,
         code: "DUPLICATE_PRODUCT",
-        message: "Each cart item may appear only once.",
+        message: "Review duplicate products and quantities in your cart.",
         status: 400,
       }
     }
 
-    lineIdentities.add(lineIdentity)
-    items.push(
-      productVariantId
-        ? {
-            product_id: productId,
-            product_variant_id: productVariantId,
-            quantity: item.quantity,
-          }
-        : {
-            product_id: productId,
-            quantity: item.quantity,
-          }
-    )
+    if (existingLine) {
+      existingLine.quantity += item.quantity
+    } else {
+      const normalizedItem: ValidatedItem = productVariantId
+        ? { product_id: productId, product_variant_id: productVariantId,
+            quantity: item.quantity }
+        : { product_id: productId, quantity: item.quantity }
+      if (mode === "reviewed_v1") {
+        normalizedItem.reviewed_unit_amount_kobo = item.reviewed_unit_amount_kobo as number
+      }
+      lineIdentities.set(lineIdentity, normalizedItem)
+      items.push(normalizedItem)
+    }
   }
 
   return {
@@ -538,6 +578,7 @@ function validateCheckout(value: unknown): ValidationResult {
       checkout_attempt_id: checkoutAttemptId,
       shipping_address: { address, city, state },
       items: items.sort(compareCheckoutItems),
+      mode,
     },
   }
 }
@@ -630,9 +671,12 @@ async function createRequestFingerprint(
     },
     items: [...checkout.items].sort(compareCheckoutItems),
   })
+  const fingerprintInput = checkout.mode === "reviewed_v1"
+    ? `marketa-checkout-reviewed-v1\n${canonicalRequest}`
+    : canonicalRequest
   const digest = await crypto.subtle.digest(
     "SHA-256",
-    new TextEncoder().encode(canonicalRequest)
+    new TextEncoder().encode(fingerprintInput)
   )
 
   return Array.from(new Uint8Array(digest), (byte) =>
@@ -642,16 +686,67 @@ async function createRequestFingerprint(
 
 type CheckoutSupabaseClient = SupabaseClient
 
+function parseStoredInteger(value: unknown): bigint | null {
+  try {
+    if (typeof value === "number" && Number.isSafeInteger(value)) {
+      return BigInt(value)
+    }
+    if (typeof value === "string" && /^(0|[1-9][0-9]*)$/.test(value)) {
+      return BigInt(value)
+    }
+  } catch {
+    // Malformed stored monetary data must not authorize a payment URL.
+  }
+  return null
+}
+
+function matchesStoredLines(
+  lines: unknown,
+  checkout: ValidatedCheckout,
+  storedTotal: number
+): boolean {
+  if (!Array.isArray(lines) || lines.length !== checkout.items.length) return false
+  const expected = new Map(checkout.items.map((item) => [
+    `${item.product_id}:${item.product_variant_id ?? "ordinary"}`, item,
+  ]))
+  let total = 0n
+  for (const line of lines) {
+    if (!isPlainObject(line) ||
+      typeof line.product_id !== "string" ||
+      line.product_id !== line.product_id.toLowerCase() ||
+      !UUID_PATTERN.test(line.product_id) ||
+      !(line.product_variant_id === null ||
+        (typeof line.product_variant_id === "string" &&
+          line.product_variant_id === line.product_variant_id.toLowerCase() &&
+          UUID_PATTERN.test(line.product_variant_id)))) return false
+    const identity = `${line.product_id}:${line.product_variant_id ?? "ordinary"}`
+    const item = expected.get(identity)
+    if (!item || !Number.isInteger(line.quantity) ||
+      line.quantity !== item.quantity ||
+      line.currency !== "NGN" || line.financial_contract_version !== 2) return false
+    const unit = parseStoredInteger(line.unit_amount_kobo)
+    const gross = parseStoredInteger(line.gross_amount_kobo)
+    if (unit === null || unit < 1n || unit > MAX_TRUSTED_TOTAL_KOBO ||
+      gross === null || gross !== unit * BigInt(item.quantity) ||
+      (checkout.mode === "reviewed_v1" &&
+        unit !== BigInt(item.reviewed_unit_amount_kobo!))) return false
+    total += gross
+    expected.delete(identity)
+  }
+  return expected.size === 0 && total === BigInt(storedTotal)
+}
+
 async function existingAttemptResponse(
   supabase: CheckoutSupabaseClient,
-  checkoutAttemptId: string,
+  checkout: ValidatedCheckout,
   requestFingerprint: string,
-  customerId: string
+  customer: TrustedCustomer
 ): Promise<Response | null> {
+  const checkoutAttemptId = checkout.checkout_attempt_id
   const { data: attempt, error: attemptError } = await supabase
     .from("checkout_attempts")
     .select(
-      "checkout_attempt_id, order_id, request_fingerprint, payment_reference, payment_authorization_url, expires_at"
+      "checkout_attempt_id, order_id, request_fingerprint, reviewed_price_contract_version, payment_reference, payment_authorization_url, expires_at"
     )
     .eq("checkout_attempt_id", checkoutAttemptId)
     .maybeSingle()
@@ -687,7 +782,7 @@ async function existingAttemptResponse(
 
     if (
       typeof reservedOrder.customer_id !== "string" ||
-      reservedOrder.customer_id.toLowerCase() !== customerId
+      reservedOrder.customer_id.toLowerCase() !== customer.id
     ) {
       return errorResponse(
         "CHECKOUT_ATTEMPT_CONFLICT",
@@ -704,7 +799,13 @@ async function existingAttemptResponse(
     )
   }
 
-  if (attempt.request_fingerprint !== requestFingerprint) {
+  if (attempt.checkout_attempt_id !== checkoutAttemptId ||
+    attempt.request_fingerprint !== requestFingerprint ||
+    !Object.prototype.hasOwnProperty.call(attempt, "reviewed_price_contract_version") ||
+    attempt.reviewed_price_contract_version !==
+      (checkout.mode === "reviewed_v1" ? 1 : null) ||
+    typeof attempt.order_id !== "string" ||
+    !UUID_PATTERN.test(attempt.order_id)) {
     return errorResponse(
       "CHECKOUT_ATTEMPT_CONFLICT",
       "This checkout attempt no longer matches your current details.",
@@ -712,10 +813,10 @@ async function existingAttemptResponse(
     )
   }
 
-  const orderId = String(attempt.order_id)
+  const orderId = attempt.order_id
   const { data: order, error: orderError } = await supabase
     .from("orders")
-    .select("id, customer_id, status, payment_ref")
+    .select("id, checkout_attempt_id, customer_id, customer_email, customer_name, customer_phone, shipping_address, status, payment_ref, total_amount_kobo, currency, financial_contract_version")
     .eq("id", orderId)
     .eq("checkout_attempt_id", checkoutAttemptId)
     .maybeSingle()
@@ -734,10 +835,19 @@ async function existingAttemptResponse(
     )
   }
 
-  if (
+  if (order.id !== orderId || order.checkout_attempt_id !== checkoutAttemptId ||
     typeof order.customer_id !== "string" ||
-    order.customer_id.toLowerCase() !== customerId
-  ) {
+    order.customer_id.toLowerCase() !== customer.id ||
+    order.customer_email !== customer.email ||
+    order.customer_name !== customer.name ||
+    order.customer_phone !== customer.phone ||
+    !isPlainObject(order.shipping_address) ||
+    order.shipping_address.address !== checkout.shipping_address.address ||
+    order.shipping_address.city !== checkout.shipping_address.city ||
+    order.shipping_address.state !== checkout.shipping_address.state ||
+    Object.keys(order.shipping_address).length !== 3 ||
+    order.currency !== "NGN" ||
+    order.financial_contract_version !== 2) {
     return errorResponse(
       "CHECKOUT_ATTEMPT_CONFLICT",
       "This checkout attempt belongs to a different customer context.",
@@ -745,14 +855,39 @@ async function existingAttemptResponse(
     )
   }
 
+  const storedTotal = parseTrustedTotalKobo(order.total_amount_kobo)
+  if (storedTotal === null) {
+    return errorResponse("CHECKOUT_ATTEMPT_CONFLICT",
+      "This checkout attempt no longer matches your current details.", 409)
+  }
+
+  const { data: storedLines, error: linesError } = await supabase
+    .from("order_items")
+    .select("product_id, product_variant_id, quantity, unit_amount_kobo, gross_amount_kobo, currency, financial_contract_version")
+    .eq("order_id", orderId)
+  if (linesError) {
+    logOperationFailure("lookup_checkout_attempt_items", "SERVICE_UNAVAILABLE", orderId)
+    return errorResponse("SERVICE_UNAVAILABLE",
+      "Checkout is temporarily unavailable. Please try again.", 503, 2000)
+  }
+  if (!matchesStoredLines(storedLines, checkout, storedTotal)) {
+    return errorResponse("CHECKOUT_ATTEMPT_CONFLICT",
+      "This checkout attempt no longer matches your current details.", 409)
+  }
+
   const orderStatus =
     typeof order.status === "string" ? order.status.toLowerCase() : ""
-  const storedReference =
+  const attemptReference =
     typeof attempt.payment_reference === "string"
       ? attempt.payment_reference
-      : typeof order.payment_ref === "string"
-        ? order.payment_ref
-        : ""
+      : ""
+  const orderReference =
+    typeof order.payment_ref === "string" ? order.payment_ref : ""
+  if (attemptReference && orderReference && attemptReference !== orderReference) {
+    return errorResponse("CHECKOUT_ATTEMPT_CONFLICT",
+      "This checkout attempt no longer matches your current details.", 409)
+  }
+  const storedReference = attemptReference || orderReference
 
   if (orderStatus === "confirmed" || orderStatus === "fulfilled") {
     if (!REFERENCE_PATTERN.test(storedReference)) {
@@ -798,6 +933,7 @@ async function existingAttemptResponse(
   }
 
   if (
+    attemptReference === orderReference &&
     REFERENCE_PATTERN.test(storedReference) &&
     validAuthorizationUrl(attempt.payment_authorization_url)
   ) {
@@ -807,6 +943,7 @@ async function existingAttemptResponse(
       authorization_url: attempt.payment_authorization_url,
       checkout_attempt_id: checkoutAttemptId,
       reused: true,
+      total_amount_kobo: storedTotal,
     })
   }
 
@@ -1034,17 +1171,35 @@ async function handleCheckout(req: Request): Promise<Response> {
   )
   const existingAttempt = await existingAttemptResponse(
     supabase,
-    checkoutAttemptId,
+    validation.value,
     requestFingerprint,
-    verifiedCustomerId
+    trustedCustomer
   )
   if (existingAttempt) return existingAttempt
+
+  if (checkoutPaused()) {
+    return errorResponse(
+      "CHECKOUT_PAUSED",
+      "Checkout is temporarily paused. Please try again later.",
+      503
+    )
+  }
+
+  if (validation.value.mode === "legacy") {
+    return errorResponse(
+      "REVIEWED_PRICE_REQUIRED",
+      "Review current product prices before starting a new checkout.",
+      409
+    )
+  }
 
   const expiresAt = new Date(
     Date.now() + CHECKOUT_REUSE_WINDOW_MS
   ).toISOString()
-  const { data: constructionData, error: constructionError } =
-    await supabase.rpc("construct_trusted_checkout_order", {
+  let constructionData: unknown
+  let constructionError: unknown
+  try {
+    const constructionResult = await supabase.rpc("construct_trusted_checkout_order", {
       p_checkout_attempt_id: checkoutAttemptId,
       p_customer_id: verifiedCustomerId,
       p_customer_email: customerEmail,
@@ -1055,10 +1210,27 @@ async function handleCheckout(req: Request): Promise<Response> {
       p_expires_at: expiresAt,
       p_items: items,
     })
+    constructionData = constructionResult.data
+    constructionError = constructionResult.error
+  } catch {
+    logOperationFailure("construct_trusted_checkout_order_transport", "SERVICE_UNAVAILABLE")
+    const recoveredAttempt = await existingAttemptResponse(
+      supabase, validation.value, requestFingerprint, trustedCustomer
+    )
+    if (recoveredAttempt) return recoveredAttempt
+    return errorResponse("CHECKOUT_INITIALIZING",
+      "Checkout is still being prepared.", 503, 2000)
+  }
 
   if (constructionError) {
     const failure = classifyTrustedConstructionError(constructionError)
     logOperationFailure("construct_trusted_checkout_order", failure.code)
+    if (failure.code === "SERVICE_UNAVAILABLE") {
+      const recoveredAttempt = await existingAttemptResponse(
+        supabase, validation.value, requestFingerprint, trustedCustomer
+      )
+      if (recoveredAttempt) return recoveredAttempt
+    }
     return errorResponse(
       failure.code,
       failure.message,
@@ -1076,20 +1248,20 @@ async function handleCheckout(req: Request): Promise<Response> {
       "validate_trusted_checkout_construction",
       "SERVICE_UNAVAILABLE"
     )
-    return errorResponse(
-      "SERVICE_UNAVAILABLE",
-      "Checkout is temporarily unavailable. Please try again.",
-      503,
-      2000
+    const recoveredAttempt = await existingAttemptResponse(
+      supabase, validation.value, requestFingerprint, trustedCustomer
     )
+    if (recoveredAttempt) return recoveredAttempt
+    return errorResponse("CHECKOUT_INITIALIZING",
+      "Checkout is still being prepared.", 503, 2000)
   }
 
   if (construction.outcome === "already_constructed") {
     const recoveredAttempt = await existingAttemptResponse(
       supabase,
-      checkoutAttemptId,
+      validation.value,
       requestFingerprint,
-      verifiedCustomerId
+      trustedCustomer
     )
     if (recoveredAttempt) return recoveredAttempt
 
@@ -1108,6 +1280,15 @@ async function handleCheckout(req: Request): Promise<Response> {
 
   const orderId = construction.orderId
   const paystackAmount = construction.totalAmountKobo
+  const reviewedTotal = items.reduce(
+    (total, item) => total + BigInt(item.reviewed_unit_amount_kobo!) * BigInt(item.quantity),
+    0n
+  )
+  if (reviewedTotal !== BigInt(paystackAmount)) {
+    logOperationFailure("validate_reviewed_checkout_total", "SERVICE_UNAVAILABLE", orderId)
+    return errorResponse("CHECKOUT_INITIALIZING",
+      "Checkout is still being prepared.", 503, 2000)
+  }
 
   const callbackUrl = new URL("/payment-success", storefrontOrigin)
   callbackUrl.searchParams.set("order", orderId)
@@ -1243,6 +1424,7 @@ async function handleCheckout(req: Request): Promise<Response> {
     authorization_url: authorizationUrl,
     checkout_attempt_id: checkoutAttemptId,
     reused: false,
+    total_amount_kobo: paystackAmount,
   })
 }
 

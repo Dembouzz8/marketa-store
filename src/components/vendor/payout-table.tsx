@@ -20,6 +20,21 @@ interface PayoutTableProps {
   balance: number
 }
 
+function buildPayoutRows(entries: EnrichedPayoutLedgerEntry[], balance: number) {
+  const rows: { entry: EnrichedPayoutLedgerEntry; runningBalance: number }[] = []
+  let runningBalance = balance
+
+  for (const entry of entries) {
+    rows.push({ entry, runningBalance })
+    runningBalance =
+      entry.type === "credit"
+        ? runningBalance - Number(entry.amount)
+        : runningBalance + Number(entry.amount)
+  }
+
+  return rows
+}
+
 export function PayoutTable({ entries, balance }: PayoutTableProps) {
   const totalCredits = entries
     .filter((entry) => entry.type === "credit")
@@ -28,19 +43,7 @@ export function PayoutTable({ entries, balance }: PayoutTableProps) {
     .filter((entry) => entry.type === "debit")
     .reduce((sum, entry) => sum + Number(entry.amount), 0)
 
-  let runningBalance = balance
-  const rows = entries.map((entry) => {
-    const currentBalance = runningBalance
-    runningBalance =
-      entry.type === "credit"
-        ? runningBalance - Number(entry.amount)
-        : runningBalance + Number(entry.amount)
-
-    return {
-      entry,
-      runningBalance: currentBalance,
-    }
-  })
+  const rows = buildPayoutRows(entries, balance)
 
   return (
     <div className="space-y-6">

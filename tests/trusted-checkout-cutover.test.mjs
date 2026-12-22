@@ -111,6 +111,45 @@ function checkout(items) {
   })
 }
 
+function reviewed(items) {
+  const remainder = items.slice(1).reduce((sum, item) => sum + item.quantity, 0)
+  return items.map((item, index) => ({
+    ...item,
+    reviewed_unit_amount_kobo: index === 0 ? 12345 - remainder : 1,
+  }))
+}
+
+const storedCustomer = {
+  id: "11111111-1111-4111-8111-111111111111",
+  email: "buyer@example.com",
+  name: "Ada Buyer",
+  phone: "+2348000000000",
+}
+
+function storedOrder(fields = {}) {
+  return {
+    id: orderId,
+    checkout_attempt_id: checkoutAttempt,
+    customer_id: storedCustomer.id,
+    customer_email: storedCustomer.email,
+    customer_name: storedCustomer.name,
+    customer_phone: storedCustomer.phone,
+    shipping_address: { address: "1 Market Street", city: "Lagos", state: "Lagos" },
+    status: "pending",
+    payment_ref: "TEST_existing_reference",
+    total_amount_kobo: "12345",
+    currency: "NGN",
+    financial_contract_version: 2,
+    ...fields,
+  }
+}
+
+function storedLine(product_id, product_variant_id = null) {
+  return { product_id, product_variant_id, quantity: 1,
+    unit_amount_kobo: "12345", gross_amount_kobo: "12345",
+    currency: "NGN", financial_contract_version: 2 }
+}
+
 function loadHandler(options = {}) {
   const calls = {
     auth: 0,
@@ -188,6 +227,10 @@ function loadHandler(options = {}) {
             )
           }
           throw new Error(`Unexpected update table: ${table}`)
+        },
+        then(resolve, reject) {
+          if (table !== "order_items") throw new Error(`Unexpected list table: ${table}`)
+          return Promise.resolve(realmValue(options.lines ?? { data: [], error: null })).then(resolve, reject)
         },
       }
       return query
@@ -422,6 +465,7 @@ test("gate ON forwards exact variant and mixed identities to trusted constructio
     [{ product_id: productA, product_variant_id: variantA, quantity: 1 }],
     [{ product_id: productB, quantity: 1 }, { product_id: productA, product_variant_id: variantA, quantity: 2 }],
   ]) {
+    const reviewedItems = reviewed(items)
     const harness = loadHandler({
       variantCheckoutValue: "true",
       rpc: {
@@ -434,11 +478,11 @@ test("gate ON forwards exact variant and mixed identities to trusted constructio
         error: null,
       },
     })
-    const { response } = await harness.post(JSON.parse(checkout(items)))
+    const { response } = await harness.post(JSON.parse(checkout(reviewedItems)))
     assert.equal(response.status, 200)
     assert.equal(harness.calls.rpc.length, 1)
     assert.equal(harness.calls.rpc[0].name, "construct_trusted_checkout_order")
-    assert.equal(JSON.stringify(harness.calls.rpc[0].args.p_items), contract.sortJson(JSON.stringify(items)))
+    assert.equal(JSON.stringify(harness.calls.rpc[0].args.p_items), contract.sortJson(JSON.stringify(reviewedItems)))
     assert.equal(harness.calls.fetch.length, 1)
   }
 })
@@ -452,7 +496,7 @@ test("trusted construction rejects mismatched variant without Paystack initializ
     },
   })
   const { response, payload } = await harness.post(JSON.parse(checkout([
-    { product_id: productA, product_variant_id: variantB, quantity: 1 },
+    { product_id: productA, product_variant_id: variantB, quantity: 1, reviewed_unit_amount_kobo: 12345 },
   ])))
   assert.equal(response.status, 409)
   assert.equal(payload.error.code, "INSUFFICIENT_STOCK")
@@ -478,20 +522,17 @@ test("variant checkout attempt reuses only the same exact combination", async ()
     checkout_attempt_id: checkoutAttempt,
     order_id: orderId,
     request_fingerprint: firstFingerprint,
+    reviewed_price_contract_version: null,
     payment_reference: "TEST_existing_reference",
     payment_authorization_url: "https://checkout.paystack.test/existing",
     expires_at: new Date(Date.now() + 60_000).toISOString(),
   }
-  const order = {
-    id: orderId,
-    customer_id: customer.id,
-    status: "pending",
-    payment_ref: attempt.payment_reference,
-  }
+  const order = storedOrder()
   const replay = loadHandler({
     variantCheckoutValue: "true",
     attemptReads: [{ data: attempt, error: null }],
     orderReads: [{ data: order, error: null }],
+    lines: { data: [storedLine(productA, variantA)], error: null },
   })
   const replayResult = await replay.post(firstBody)
   assert.equal(replayResult.response.status, 200)
@@ -513,7 +554,7 @@ test("variant checkout attempt reuses only the same exact combination", async ()
 })
 
 test("constructed outcome supplies exact trusted RPC arguments and initializes once", async () => {
-  const body = JSON.parse(checkout([{ product_id: productA, quantity: 1 }]))
+  const body = JSON.parse(checkout(reviewed([{ product_id: productA, quantity: 1 }])))
   const harness = loadHandler()
   const { response, payload } = await harness.post(body)
 
@@ -543,12 +584,9 @@ test("constructed outcome supplies exact trusted RPC arguments and initializes o
 })
 
 test("already_constructed resolves stored authorization without new Paystack", async () => {
-  const body = JSON.parse(checkout([{ product_id: productA, quantity: 1 }]))
+  const body = JSON.parse(checkout(reviewed([{ product_id: productA, quantity: 1 }])))
   const fingerprint = await contract.fingerprintJson(
-    JSON.stringify({
-      shipping_address: body.shipping_address,
-      items: body.items,
-    }),
+    JSON.stringify(contract.validateJson(JSON.stringify(body)).value),
     JSON.stringify({
       id: "11111111-1111-4111-8111-111111111111",
       email: "buyer@example.com",
@@ -560,16 +598,12 @@ test("already_constructed resolves stored authorization without new Paystack", a
     checkout_attempt_id: checkoutAttempt,
     order_id: orderId,
     request_fingerprint: fingerprint,
+    reviewed_price_contract_version: 1,
     payment_reference: "TEST_existing_reference",
     payment_authorization_url: "https://checkout.paystack.test/existing",
     expires_at: new Date(Date.now() + 60_000).toISOString(),
   }
-  const order = {
-    id: orderId,
-    customer_id: "11111111-1111-4111-8111-111111111111",
-    status: "pending",
-    payment_ref: "TEST_existing_reference",
-  }
+  const order = storedOrder()
   const harness = loadHandler({
     attemptReads: [
       { data: null, error: null },
@@ -579,6 +613,7 @@ test("already_constructed resolves stored authorization without new Paystack", a
       { data: null, error: null },
       { data: order, error: null },
     ],
+    lines: { data: [storedLine(productA)], error: null },
     rpc: {
       data: [
         {
@@ -600,11 +635,11 @@ test("already_constructed resolves stored authorization without new Paystack", a
 })
 
 test("malformed RPC output and controlled RPC errors never reach Paystack", async () => {
-  const body = JSON.parse(checkout([{ product_id: productA, quantity: 1 }]))
+  const body = JSON.parse(checkout(reviewed([{ product_id: productA, quantity: 1 }])))
   const malformed = loadHandler({ rpc: { data: [], error: null } })
   const malformedResult = await malformed.post(body)
   assert.equal(malformedResult.response.status, 503)
-  assert.equal(malformedResult.payload.error.code, "SERVICE_UNAVAILABLE")
+  assert.equal(malformedResult.payload.error.code, "CHECKOUT_INITIALIZING")
   assert.equal(malformed.calls.fetch.length, 0)
 
   const expired = loadHandler({
@@ -765,20 +800,17 @@ test("existing replay, attempt conflict, and attempt expiry stay authoritative",
     checkout_attempt_id: checkoutAttempt,
     order_id: orderId,
     request_fingerprint: fingerprint,
+    reviewed_price_contract_version: null,
     payment_reference: "TEST_existing_reference",
     payment_authorization_url: "https://checkout.paystack.test/existing",
     expires_at: new Date(Date.now() + 60_000).toISOString(),
   }
-  const pendingOrder = {
-    id: orderId,
-    customer_id: "11111111-1111-4111-8111-111111111111",
-    status: "pending",
-    payment_ref: "TEST_existing_reference",
-  }
+  const pendingOrder = storedOrder()
 
   const replay = loadHandler({
     attemptReads: [{ data: baseAttempt, error: null }],
     orderReads: [{ data: pendingOrder, error: null }],
+    lines: { data: [storedLine(productA)], error: null },
   })
   const replayResult = await replay.post(body)
   assert.equal(replayResult.response.status, 200)
@@ -810,6 +842,7 @@ test("existing replay, attempt conflict, and attempt expiry stay authoritative",
       },
     ],
     orderReads: [{ data: pendingOrder, error: null }],
+    lines: { data: [storedLine(productA)], error: null },
   })
   const expiredResult = await expired.post(body)
   assert.equal(expiredResult.response.status, 409)
@@ -818,7 +851,7 @@ test("existing replay, attempt conflict, and attempt expiry stay authoritative",
 })
 
 test("provider and authorization-persistence ambiguity remain conservative", async () => {
-  const body = JSON.parse(checkout([{ product_id: productA, quantity: 1 }]))
+  const body = JSON.parse(checkout(reviewed([{ product_id: productA, quantity: 1 }])))
   for (const options of [
     { paystackThrows: true },
     { orderUpdate: { data: null, error: { code: "XX000" } } },

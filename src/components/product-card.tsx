@@ -2,17 +2,19 @@
 
 import { motion } from "framer-motion"
 import Link from "next/link"
+import { useLayoutEffect, useMemo, useRef } from "react"
 
 import { ProductImage } from "@/components/product-image"
 import { Button } from "@/components/ui/button"
 import { toast } from "@/components/ui/use-toast"
 import { buildOrdinaryCartItem } from "@/lib/cart-model"
+import { cataloguePriceLabel, parseCataloguePrice } from "@/lib/public-pricing"
 import {
   getStockAvailabilityLabel,
   getStorefrontAvailableStock,
 } from "@/lib/storefront-availability"
 import { useCartStore } from "@/lib/store"
-import { cn, formatNaira, getProductImage } from "@/lib/utils"
+import { cn, getProductImage } from "@/lib/utils"
 import type { StorefrontProduct } from "@/types"
 
 interface ProductCardProps {
@@ -89,7 +91,7 @@ export function ProductCard({ product, index, vendorName }: ProductCardProps) {
             {product.description ?? "Product description not provided"}
           </p>
           <p className="mt-2 text-lg font-bold text-amber-600">
-            {formatNaira(product.price)}
+            {cataloguePriceLabel(product)}
           </p>
         </div>
       </Link>
@@ -115,19 +117,38 @@ function OrdinaryProductCardAction({
   product: StorefrontProduct
 }) {
   const addItem = useCartStore((state) => state.addItem)
+  const resolveConflictingAddition = useCartStore((state) => state.resolveConflictingAddition)
   const isOutOfStock = product.stock <= 0
+  const hasValidPrice = parseCataloguePrice(product).kind === "fixed"
+  const isDisabled = isOutOfStock || !hasValidPrice
+  const actionSnapshot = useMemo(() => ({ product }), [product])
+  const currentAction = useRef<object | null>(null)
+  useLayoutEffect(() => {
+    currentAction.current = actionSnapshot
+    return () => {
+      if (currentAction.current === actionSnapshot) currentAction.current = null
+    }
+  }, [actionSnapshot])
 
-  const handleAddToCart = () => {
-    if (isOutOfStock) return
+  const handleAddToCart = async () => {
+    if (currentAction.current !== actionSnapshot || product.stock <= 0
+      || parseCataloguePrice(product).kind !== "fixed") return
 
     const item = buildOrdinaryCartItem({ product, quantity: 1 })
-    const result = item ? addItem(item) : "invalid"
+    const initial = item ? await addItem(item) : "invalid"
+    const result = initial === "verification-required" && item
+      ? await resolveConflictingAddition(item, undefined, () =>
+        currentAction.current === actionSnapshot && product.stock > 0
+        && parseCataloguePrice(product).kind === "fixed") : initial
+    if (currentAction.current !== actionSnapshot) return
     if (result !== "applied") {
       toast({
         title: "Cart not updated",
         description:
           result === "invalid"
             ? "This product cannot be added to the cart."
+            : result === "verification-required"
+              ? "We couldn't verify the current price. Please try again."
             : "Your saved cart is not ready for safe changes yet.",
         variant: "destructive",
       })
@@ -142,10 +163,10 @@ function OrdinaryProductCardAction({
         event.stopPropagation()
         handleAddToCart()
       }}
-      disabled={isOutOfStock}
+      disabled={isDisabled}
       className={cn(
         "mt-3 w-full rounded-lg",
-        isOutOfStock
+        isDisabled
           ? "cursor-not-allowed bg-zinc-200 text-zinc-400"
           : "bg-zinc-900 text-white hover:bg-zinc-700"
       )}

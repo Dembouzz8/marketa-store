@@ -57,6 +57,16 @@ const supabaseStub = moduleUrl(`
   }
 `)
 
+const pricingSource = fs.readFileSync(path.join(root, "src/lib/public-pricing.ts"), "utf8")
+const pricingStub = moduleUrl(
+  ts.transpileModule(pricingSource, {
+    compilerOptions: { module: ts.ModuleKind.ESNext, target: ts.ScriptTarget.ES2022 },
+  }).outputText.replace(
+    "@/lib/public-product-variants",
+    moduleUrl("export function parsePublicProductVariantProjection() { return null }")
+  )
+)
+
 const transpiled = ts.transpileModule(catalogueSource, {
   compilerOptions: {
     module: ts.ModuleKind.ESNext,
@@ -69,6 +79,7 @@ assert.equal(transpiled.diagnostics?.length ?? 0, 0)
 const executableSource = transpiled.outputText
   .replace("@/lib/storefront", storefrontStub)
   .replace("@/lib/supabase", supabaseStub)
+  .replace("@/lib/public-pricing", pricingStub)
 
 globalThis.__catalogueRequests = []
 globalThis.__catalogueResults = []
@@ -183,6 +194,17 @@ test("PGRST103 recovery uses one count-only query and preserves filters in the r
     options: { count: "exact", head: true },
   })
   assert.equal(globalThis.__catalogueRequests[1].awaited, true)
+  assert.deepEqual(
+    globalThis.__catalogueRequests[0].filters,
+    globalThis.__catalogueRequests[1].filters
+  )
+  assert.deepEqual(
+    globalThis.__catalogueRequests[0].filters.filter(([operation]) => operation === "gte" || operation === "lte"),
+    [["gte", "catalogue_min_amount_kobo", 10000], ["lte", "catalogue_min_amount_kobo", 5000000]]
+  )
+  assert.deepEqual(globalThis.__catalogueRequests[0].order[0], [
+    "catalogue_min_amount_kobo", { ascending: true, nullsFirst: false },
+  ])
   assert.equal(result.total, 2)
   assert.equal(result.totalPages, 1)
   assert.equal(result.page, 1)
@@ -191,6 +213,24 @@ test("PGRST103 recovery uses one count-only query and preserves filters in the r
     canonicalHref(params, result),
     `/products?q=Men%27s&category=fashion&vendor=${vendor.id}&minPrice=100&maxPrice=50000&availability=in-stock&sort=price-asc`
   )
+})
+
+test("price ordering and exact decimal boundaries apply in SQL before range", async () => {
+  setResults(success(1, [product]))
+  await getCatalogue(parseCatalogueParams({ minPrice: "1500.50", maxPrice: "1500.51", sort: "price-desc" }), [vendor])
+  const query = globalThis.__catalogueRequests[0]
+  assert.deepEqual(query.filters.filter(([operation]) => operation === "gte" || operation === "lte"), [
+    ["gte", "catalogue_min_amount_kobo", 150050],
+    ["lte", "catalogue_min_amount_kobo", 150051],
+  ])
+  assert.deepEqual(query.order, [
+    ["catalogue_min_amount_kobo", { ascending: false, nullsFirst: false }],
+    ["id", { ascending: true }],
+  ])
+  assert.deepEqual(query.range, [0, CATALOGUE_PAGE_SIZE - 1])
+  assert.equal(parseCatalogueParams({ maxPrice: "0" }).maxPrice, 0)
+  assert.equal(parseCatalogueParams({ minPrice: "1.001" }).minPrice, null)
+  assert.equal(parseCatalogueParams({ minPrice: "true" }).minPrice, null)
 })
 
 test("pages beyond the final page canonicalize without an unnecessary third query", async () => {

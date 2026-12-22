@@ -34,12 +34,14 @@ function replaceImport(source, specifier, replacement) {
 }
 
 const parserUrl = moduleUrl(transpile("src/lib/public-product-variants.ts"))
+const pricingUrl = moduleUrl(replaceImport(transpile("src/lib/public-pricing.ts"),
+  "@/lib/public-product-variants", parserUrl))
 const cartModelUrl = moduleUrl(
   replaceImport(
     transpile("src/lib/cart-model.ts"),
     "@/lib/public-product-variants",
     parserUrl
-  )
+  ).replace(/from ["']@\/lib\/public-pricing["']/u, `from "${pricingUrl}"`)
 )
 const cartStorageUrl = moduleUrl(
   replaceImport(
@@ -52,6 +54,9 @@ const cartStorageUrl = moduleUrl(
 let storeSource = transpile("src/lib/store.ts")
 storeSource = replaceImport(storeSource, "@/lib/cart-model", cartModelUrl)
 storeSource = replaceImport(storeSource, "@/lib/cart-storage", cartStorageUrl)
+storeSource = replaceImport(storeSource, "@/lib/public-pricing", pricingUrl)
+storeSource = replaceImport(storeSource, "@/lib/cart-reconciliation",
+  moduleUrl('export const readCurrentCartPrices = async () => new Map()'))
 storeSource = replaceImport(
   storeSource,
   "zustand/middleware",
@@ -104,6 +109,9 @@ function ordinaryItem(overrides = {}) {
     stock_snapshot: 20,
     ...overrides,
     product,
+    unit_amount_kobo: overrides.unit_amount_kobo ?? (typeof product.price === "number"
+      ? Math.round(product.price * 100) : null),
+    price_status: overrides.price_status ?? "current",
   }
 }
 
@@ -118,6 +126,8 @@ function variantItem(variantId = ids.variant, overrides = {}) {
       images: ["https://example.test/variant.jpg"],
     },
     quantity: 1,
+    unit_amount_kobo: 900_000,
+    price_status: "current",
     variant: {
       product_id: ids.product,
       variant_id: variantId,
@@ -189,8 +199,9 @@ function createTestStore(initial = {}) {
   return { controller, memory, store }
 }
 
-function envelope(state, version = 1) {
-  return JSON.stringify({ state, version })
+function envelope(state, version = cartStorage.CART_PERSISTENCE_VERSION) {
+  return JSON.stringify({ state: version === cartStorage.CART_PERSISTENCE_VERSION
+    ? { cart_continuity_id: null, ...state } : state, version })
 }
 
 test("empty hydration completes before mutations become available", async () => {
@@ -205,7 +216,7 @@ test("empty hydration completes before mutations become available", async () => 
   assert.equal(store.getState().items.length, 1)
 })
 
-test("version-0 ordinary carts migrate into the active version-1 store", async () => {
+test("mixed version-0 ordinary cart remains recoverable and byte-protected", async () => {
   const { memory, store } = createTestStore({
     [cartStorage.CART_STORAGE_KEY]: envelope(
       { items: [legacyItem(), { product: { id: "bad" }, quantity: 1 }] },
@@ -213,6 +224,7 @@ test("version-0 ordinary carts migrate into the active version-1 store", async (
     ),
   })
 
+  const original = memory.values.get(cartStorage.CART_STORAGE_KEY)
   await store.persist.rehydrate()
   const [item] = store.getState().items
   assert.equal(item.kind, "ordinary")
@@ -220,8 +232,10 @@ test("version-0 ordinary carts migrate into the active version-1 store", async (
   assert.equal(item.quantity, 2)
   assert.equal(store.getState().isCartOpen, false)
 
+  assert.equal(memory.values.get(cartStorage.CART_STORAGE_KEY), original)
+  assert.equal(store.getState().updateQuantity(item.cartLineId, 1), "applied")
   const persisted = JSON.parse(memory.values.get(cartStorage.CART_STORAGE_KEY))
-  assert.equal(persisted.version, 1)
+  assert.equal(persisted.version, cartStorage.CART_PERSISTENCE_VERSION)
   assert.equal(persisted.state.items.length, 1)
   assert.equal("addItem" in persisted.state, false)
 })
@@ -233,7 +247,7 @@ test("version-1 reload preserves valid ordinary items and ignores persisted acti
       items: [rawItem, { kind: "ordinary", product: { id: "bad" } }],
       isCartOpen: true,
       clearCart: "untrusted-action",
-    }),
+    }, 1),
   })
 
   await store.persist.rehydrate()
@@ -321,7 +335,7 @@ test("clearCart persists an empty cart that remains empty after reload", async (
   const persisted = JSON.parse(
     memory.values.get(cartStorage.CART_STORAGE_KEY)
   )
-  assert.equal(persisted.version, 1)
+  assert.equal(persisted.version, cartStorage.CART_PERSISTENCE_VERSION)
   assert.deepEqual(persisted.state.items, [])
 
   const reloadController = cartStorage.createCartPersistStorage({
@@ -386,7 +400,7 @@ test("clearCart fails closed until storage is hydrated, compatible, and healthy"
   failedWrite.memory.failures.set = false
   failedWrite.controller.storage.setItem(cartStorage.CART_STORAGE_KEY, {
     state: { items: [ordinaryItem()] },
-    version: 1,
+    version: 2,
   })
   await failedWrite.store.persist.rehydrate()
 
@@ -399,8 +413,8 @@ test("clearCart fails closed until storage is hydrated, compatible, and healthy"
       failedWrite.store.getState().items,
       failedWrite.store.persist.hasHydrated(),
       failedWrite.controller.health.getSnapshot().status
-    ).eligible,
-    true
+    ).reason,
+    "INVALID_TOTAL"
   )
 })
 
@@ -416,8 +430,8 @@ test("unknown kinds are rejected and quantity updates remain within 1 to 99", as
 
   store.getState().addItem(ordinaryItem())
   const lineId = store.getState().items[0].cartLineId
-  assert.equal(store.getState().updateQuantity(lineId, 1000), "applied")
-  assert.equal(store.getState().items[0].quantity, 99)
+  assert.equal(store.getState().updateQuantity(lineId, 1000), "invalid")
+  assert.equal(store.getState().items[0].quantity, 1)
   assert.equal(store.getState().updateQuantity(lineId, 0), "applied")
   assert.deepEqual(store.getState().items, [])
 })
@@ -470,7 +484,7 @@ test("corrupt storage hydrates safely and a later valid mutation repairs it", as
   assert.equal(controller.health.getSnapshot().status, "healthy")
   assert.equal(
     JSON.parse(memory.values.get(cartStorage.CART_STORAGE_KEY)).version,
-    1
+    cartStorage.CART_PERSISTENCE_VERSION
   )
 })
 
@@ -549,7 +563,8 @@ test("future records remain byte-preserved and incompatible with mutations", asy
 })
 
 test("healthy cart visibility is reactive and never changes persisted cart bytes", async () => {
-  const originalRaw = envelope({ items: [ordinaryItem({ quantity: 2 })] })
+  const originalRaw = envelope({ items: [{ ...ordinaryItem({ quantity: 2 }),
+    price_status: "unverified" }] })
   const { controller, memory, store } = createTestStore({
     [cartStorage.CART_STORAGE_KEY]: originalRaw,
   })
@@ -583,6 +598,10 @@ test("healthy cart visibility is reactive and never changes persisted cart bytes
   await reloadedStore.persist.rehydrate()
   assert.equal(reloadedStore.getState().totalItems(), 2)
 
+  await store.getState().refreshPrices(async (items) => new Map(items.map((item) =>
+    [item.cartLineId, { status: "current", unit_amount_kobo: 1_250_050, stock: 20 }])))
+  assert.equal(memory.operations.set, 0)
+
   assert.equal(store.getState().addItem(ordinaryItem()), "applied")
   assert.equal(memory.operations.set, 1)
   const lineId = store.getState().items[0].cartLineId
@@ -611,6 +630,9 @@ test("hydrated item totals provide the navbar count and exact ordinary subtotal"
   await store.persist.rehydrate()
 
   assert.equal(store.getState().totalItems(), 3)
+  assert.equal(store.getState().totalPrice().reason, "UNVERIFIED")
+  await store.getState().refreshPrices(async (items) => new Map(items.map((item) =>
+    [item.cartLineId, { status: "current", unit_amount_kobo: 1_250_050, stock: 20 }])))
   assert.deepEqual(store.getState().totalPrice(), {
     valid: true,
     totalKobo: BigInt(3_750_150),
@@ -621,6 +643,7 @@ test("hydrated item totals provide the navbar count and exact ordinary subtotal"
 test("aggregate totals enforce the exact ceiling without clamping", () => {
   const ceilingLine = ordinaryItem({
     quantity: 99,
+    stock_snapshot: 99,
     product: { price: 101_010_101.01 },
   })
   const exact = calculateCartTotal([ceilingLine])
@@ -650,17 +673,17 @@ test("aggregate totals enforce the exact ceiling without clamping", () => {
   })
 })
 
-test("aggregate totals reject inexact, non-finite and out-of-policy unit prices", () => {
-  for (const price of [0.001, Number.NaN, Number.POSITIVE_INFINITY]) {
+test("aggregate totals reject malformed canonical unit prices", () => {
+  for (const amount of [0.001, Number.NaN, Number.POSITIVE_INFINITY, 0, -1]) {
     assert.deepEqual(
-      calculateCartTotal([ordinaryItem({ product: { price } })]),
+      calculateCartTotal([ordinaryItem({ unit_amount_kobo: amount })]),
       { valid: false, reason: "INVALID_PRICE" }
     )
   }
 
   assert.deepEqual(
     calculateCartTotal([
-      ordinaryItem({ product: { price: 101_010_101.02 } }),
+      ordinaryItem({ unit_amount_kobo: 1_000_000_000_000 }),
     ]),
     { valid: false, reason: "INVALID_PRICE" }
   )
@@ -680,8 +703,5 @@ test("ordinary checkout eligibility requires hydration, healthy storage and safe
     evaluateOrdinaryCartCheckout([item], true, "unavailable").reason,
     "STORAGE_UNSAFE"
   )
-  assert.equal(
-    evaluateOrdinaryCartCheckout([item], true, "healthy").eligible,
-    true
-  )
+  assert.equal(evaluateOrdinaryCartCheckout([item], true, "healthy").eligible, true)
 })

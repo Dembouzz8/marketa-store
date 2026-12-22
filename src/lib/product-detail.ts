@@ -2,7 +2,10 @@ import {
   getActiveVendors,
   PUBLIC_STOREFRONT_PRODUCT_FIELDS,
 } from "@/lib/catalogue"
-import { parsePublicProductVariantProjection } from "@/lib/public-product-variants"
+import {
+  isPricedDetailSnapshotConsistent,
+  parsePricedPublicVariantProjection,
+} from "@/lib/public-pricing"
 import {
   categoryMatchesSlug,
   getCategoryDatabaseValues,
@@ -11,7 +14,7 @@ import {
 import { supabase } from "@/lib/supabase"
 import type {
   CatalogueProduct,
-  PublicProductVariantProjection,
+  PricedPublicProductVariantProjection,
   StorefrontProduct,
 } from "@/types"
 
@@ -50,7 +53,7 @@ export async function getProductDetail(id: string): Promise<{
   current: CatalogueProduct | null
   related: CatalogueProduct[]
   sameVendor: CatalogueProduct[]
-  variantProjection: PublicProductVariantProjection | null
+  variantProjection: PricedPublicProductVariantProjection | null
 }> {
   const productResult = await supabase
     .from("public_storefront_products")
@@ -139,7 +142,7 @@ export async function getProductDetail(id: string): Promise<{
     )
   }
 
-  let variantProjection: PublicProductVariantProjection | null = null
+  let variantProjection: PricedPublicProductVariantProjection | null = null
   if (product.variant_mode !== "none") {
     const projectionResult = await supabase.rpc(
       "get_public_product_variant_projection",
@@ -149,11 +152,8 @@ export async function getProductDetail(id: string): Promise<{
     if (projectionResult.error) {
       logQueryError("variant projection", projectionResult.error)
     } else {
-      const parsed = parsePublicProductVariantProjection(
-        projectionResult.data,
-        product.id
-      )
-      if (parsed?.variant_mode === product.variant_mode) {
+      const parsed = parsePricedPublicVariantProjection(projectionResult.data, product.id)
+      if (parsed && isPricedDetailSnapshotConsistent(product, parsed)) {
         variantProjection = parsed
       }
     }

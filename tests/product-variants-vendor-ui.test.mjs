@@ -49,10 +49,17 @@ function loadValidationHelpers() {
     "next/navigation": { useRouter: () => ({ refresh() {} }) },
     react: {
       useMemo: (factory) => factory(),
+      useLayoutEffect() {},
       useState: (initial) => [initial, () => {}],
     },
     "@/components/ui/button": { Button: component },
     "@/components/ui/input": { Input: component },
+    "@/components/vendor/variant-price-editor": { VariantPriceEditor: component },
+    "@/lib/vendor/variant-price-update": { updateVendorVariantPrice: component },
+    "@/lib/vendor/variant-pricing": {
+      parsePricedBasicVariants: component,
+      parseStoredPriceOverride: component,
+    },
     "@/lib/supabase-browser": {
       createSupabaseBrowserClient: () => ({}),
     },
@@ -331,8 +338,9 @@ test("variant reads and writes use the authenticated SSR browser session", () =>
   assert.match(editPage, /variantsResponse/)
   assert.match(
     editPage,
-    /initialLoadFailed=\{Boolean\(variantsResponse\.error\)\}/
+    /initialLoadFailed=\{basicVariants === null\}/
   )
+  assert.match(editPage, /parsePricedBasicVariants\(variantsResponse\.data, product\.id, vendor\.id\)/)
   assert.match(manager, /initialLoadFailed \? \(/)
   assert.match(manager, /Variant management is unavailable until the product data is reloaded\./)
   assert.match(browserHelper, /NEXT_PUBLIC_SUPABASE_ANON_KEY/)

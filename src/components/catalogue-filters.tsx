@@ -58,8 +58,8 @@ export function FilterFields({ params, vendors }: { params: CatalogueParams; ven
         </select>
       </label>
       <div className="grid grid-cols-2 gap-3">
-        <label className="text-sm font-medium text-zinc-700">Min price<input name="minPrice" type="number" min="0" defaultValue={params.minPrice ?? ""} className="mt-2 h-11 w-full rounded-lg border border-zinc-200 px-3" /></label>
-        <label className="text-sm font-medium text-zinc-700">Max price<input name="maxPrice" type="number" min="0" defaultValue={params.maxPrice ?? ""} className="mt-2 h-11 w-full rounded-lg border border-zinc-200 px-3" /></label>
+        <label className="text-sm font-medium text-zinc-700">Min price<input name="minPrice" type="number" min="0" max="9999999999.99" step="0.01" defaultValue={params.minPrice ?? ""} className="mt-2 h-11 w-full rounded-lg border border-zinc-200 px-3" /></label>
+        <label className="text-sm font-medium text-zinc-700">Max price<input name="maxPrice" type="number" min="0" max="9999999999.99" step="0.01" defaultValue={params.maxPrice ?? ""} className="mt-2 h-11 w-full rounded-lg border border-zinc-200 px-3" /></label>
       </div>
       <label className="block text-sm font-medium text-zinc-700">
         Availability

@@ -1,52 +1,140 @@
 "use client"
 
 import { Minus, Plus } from "lucide-react"
-import { useMemo, useState } from "react"
+import { useLayoutEffect, useMemo, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { buildVariantCartItem } from "@/lib/cart-model"
 import {
+  formatPublicKobo,
+  getPricedSelectionPrice,
+  isPricedDetailSnapshotConsistent,
+} from "@/lib/public-pricing"
+import {
   getSelectableVariantValueIds,
   getVariantValueAvailability,
   reconcileVariantSelection,
+  retainReachableVariantSelection,
   resolveSelectedVariant,
   sortVariantValues,
   type VariantSelectionState,
 } from "@/lib/product-variant-selection"
 import { useCartStore } from "@/lib/store"
 import { cn } from "@/lib/utils"
-import type { PublicProductVariantProjection, StorefrontProduct } from "@/types"
+import type { PricedPublicProductVariantProjection, StorefrontProduct } from "@/types"
 
 export function ProductVariantSelector({
   projection,
   product,
   cartEnabled,
   checkoutEnabled,
+  children,
 }: {
-  projection: PublicProductVariantProjection | null
+  projection: PricedPublicProductVariantProjection | null
   product: StorefrontProduct
   cartEnabled: boolean
   checkoutEnabled: boolean
+  children: React.ReactNode
 }) {
-  const [selections, setSelections] = useState<VariantSelectionState>({})
+  const validProjection = projection && isPricedDetailSnapshotConsistent(product, projection)
+    ? projection : null
+  const [selectionSnapshot, setSelectionSnapshot] = useState<{
+    productId: string
+    variantMode: StorefrontProduct["variant_mode"]
+    projection: PricedPublicProductVariantProjection | null
+    selections: VariantSelectionState
+  }>(() => ({ productId: product.id, variantMode: product.variant_mode,
+    projection: validProjection, selections: {} }))
   const [quantity, setQuantity] = useState(1)
   const [cartNotice, setCartNotice] = useState<string | null>(null)
   const addItem = useCartStore((state) => state.addItem)
-  const selectedVariant = useMemo(
-    () => (projection ? resolveSelectedVariant(projection, selections) : null),
-    [projection, selections]
+  const resolveConflictingAddition = useCartStore((state) => state.resolveConflictingAddition)
+  const currentAction = useRef<object | null>(null)
+  const selections = useMemo(
+    () => {
+      if (!validProjection || selectionSnapshot.productId !== product.id
+        || selectionSnapshot.variantMode !== product.variant_mode) return {}
+      const retained = retainReachableVariantSelection(
+        validProjection, selectionSnapshot.selections
+      )
+      const oldExact = selectionSnapshot.projection
+        ? resolveSelectedVariant(selectionSnapshot.projection, selectionSnapshot.selections)
+        : null
+      const newExact = resolveSelectedVariant(validProjection, retained)
+      // An old complete choice must never silently acquire a replacement UUID.
+      return (oldExact && oldExact.variant_id !== newExact?.variant_id)
+        || (newExact && oldExact?.variant_id !== newExact.variant_id)
+        ? {} : retained
+    },
+    [validProjection, selectionSnapshot, product.id, product.variant_mode]
   )
+  const selectedVariant = useMemo(
+    () => (validProjection ? resolveSelectedVariant(validProjection, selections) : null),
+    [validProjection, selections]
+  )
+  const price = validProjection ? getPricedSelectionPrice(validProjection, selections)
+    : { kind: "invalid" as const }
+  const priceLabel = price.kind === "out-of-stock" ? "Out of stock"
+    : price.kind === "invalid" ? "Price unavailable"
+      : `${price.kind === "ranged" ? "From " : ""}${formatPublicKobo(price.minKobo)}`
   const selectedQuantity = Math.min(quantity, selectedVariant?.stock ?? 1, 99)
+  if (selectionSnapshot.productId !== product.id
+    || selectionSnapshot.variantMode !== product.variant_mode
+    || selectionSnapshot.projection !== validProjection
+    || Object.keys(selectionSnapshot.selections).length !== Object.keys(selections).length
+    || !Object.entries(selections).every(([axisId, valueId]) =>
+      selectionSnapshot.selections[axisId] === valueId)) {
+    const oldExact = selectionSnapshot.projection
+      ? resolveSelectedVariant(selectionSnapshot.projection, selectionSnapshot.selections)
+      : null
+    if (oldExact?.variant_id !== selectedVariant?.variant_id) setQuantity(1)
+    else setQuantity((current) => Math.min(current, selectedVariant?.stock ?? 1, 99))
+    setCartNotice(null)
+    setSelectionSnapshot({ productId: product.id, variantMode: product.variant_mode,
+      projection: validProjection, selections })
+  }
+  const canUseCurrentCart = cartEnabled && !!selectedVariant && !!validProjection
+    && price.kind === "fixed"
+    && !!buildVariantCartItem({ product, projection: validProjection,
+      variantId: selectedVariant.variant_id, quantity: selectedQuantity })
+  const priceMinKobo = "minKobo" in price ? price.minKobo : null
+  const priceMaxKobo = "maxKobo" in price ? price.maxKobo : null
+  const actionSnapshot = useMemo(
+    () => ({ product, validProjection, selectedVariant, selections,
+      priceKind: price.kind, priceMinKobo, priceMaxKobo,
+      selectedQuantity, cartEnabled, checkoutEnabled }),
+    [product, validProjection, selectedVariant, selections, price.kind,
+      priceMinKobo, priceMaxKobo,
+      selectedQuantity, cartEnabled, checkoutEnabled]
+  )
+  useLayoutEffect(() => {
+    currentAction.current = actionSnapshot
+    return () => {
+      if (currentAction.current === actionSnapshot) currentAction.current = null
+    }
+  }, [actionSnapshot])
 
-  const handleAddToCart = () => {
-    if (!cartEnabled || !projection || !selectedVariant) return
+  const handleAddToCart = async () => {
+    if (currentAction.current !== actionSnapshot || !cartEnabled || !validProjection
+      || !selectedVariant || selectedVariant.stock <= 0
+      || getPricedSelectionPrice(validProjection, selections).kind !== "fixed"
+      || resolveSelectedVariant(validProjection, selections)?.variant_id !== selectedVariant.variant_id
+      || !isPricedDetailSnapshotConsistent(product, validProjection)) return
     const item = buildVariantCartItem({
       product,
-      projection,
+      projection: validProjection,
       variantId: selectedVariant.variant_id,
       quantity: selectedQuantity,
     })
-    const result = item ? addItem(item) : "invalid"
+    const initial = item ? await addItem(item) : "invalid"
+    const result = initial === "verification-required" && item
+      ? await resolveConflictingAddition(item, undefined, () =>
+        currentAction.current === actionSnapshot && cartEnabled && !!validProjection
+        && !!selectedVariant && selectedVariant.stock > 0
+        && getPricedSelectionPrice(validProjection, selections).kind === "fixed"
+        && resolveSelectedVariant(validProjection, selections)?.variant_id === selectedVariant.variant_id
+        && isPricedDetailSnapshotConsistent(product, validProjection)) : initial
+    if (currentAction.current !== actionSnapshot) return
     setCartNotice(
       result === "applied"
         ? checkoutEnabled
@@ -54,12 +142,19 @@ export function ProductVariantSelector({
           : "Added to cart. Variant checkout is currently unavailable."
         : result === "invalid"
           ? "This combination is unavailable or your cart already has the available stock."
+          : result === "verification-required"
+            ? "We couldn't verify the current price. Please try again."
           : "Your saved cart is not ready for safe changes yet."
     )
   }
 
-  if (!projection) {
+  if (!validProjection) {
     return (
+      <>
+      <p className="text-3xl font-bold text-amber-600 sm:text-4xl" aria-live="polite" aria-atomic="true">
+        Price unavailable
+      </p>
+      {children}
       <section className="space-y-4" aria-labelledby="product-options-heading">
         <h2 id="product-options-heading" className="font-semibold text-zinc-900">
           Product options
@@ -73,14 +168,20 @@ export function ProductVariantSelector({
         </p>
         <DisabledVariantPurchase />
       </section>
+      </>
     )
   }
 
   return (
+    <>
+    <p className="text-3xl font-bold text-amber-600 sm:text-4xl" aria-live="polite" aria-atomic="true">
+      {priceLabel}
+    </p>
+    {children}
     <section className="space-y-5" aria-label="Product options">
-      {projection.axes.map((axis) => {
+      {validProjection.axes.map((axis) => {
         const selectable = getSelectableVariantValueIds(
-          projection,
+          validProjection,
           selections,
           axis.id
         )
@@ -95,7 +196,7 @@ export function ProductVariantSelector({
                 const isSelected = selections[axis.id] === value.id
                 const isAvailable = selectable.has(value.id)
                 const availability = getVariantValueAvailability(
-                  projection,
+                  validProjection,
                   selections,
                   axis.id,
                   value.id
@@ -108,16 +209,15 @@ export function ProductVariantSelector({
                     aria-pressed={isSelected}
                     disabled={!isAvailable}
                     onClick={() => {
+                      if (currentAction.current !== actionSnapshot) return
+                      currentAction.current = null
                       setCartNotice(null)
                       setQuantity(1)
-                      setSelections((current) =>
-                        reconcileVariantSelection(
-                          projection,
-                          current,
-                          axis.id,
-                          value.id
-                        )
-                      )
+                      setSelectionSnapshot({ productId: product.id,
+                        variantMode: product.variant_mode, projection: validProjection,
+                        selections: reconcileVariantSelection(
+                          validProjection, selections, axis.id, value.id
+                        ) })
                     }}
                     className={cn(
                       "inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2",
@@ -160,7 +260,11 @@ export function ProductVariantSelector({
                 type="button"
                 aria-label="Decrease variant quantity"
                 disabled={!selectedVariant || selectedQuantity <= 1}
-                onClick={() => setQuantity((current) => Math.max(1, current - 1))}
+                onClick={() => {
+                  if (currentAction.current !== actionSnapshot) return
+                  currentAction.current = null
+                  setQuantity((current) => Math.max(1, current - 1))
+                }}
                 className="flex size-11 items-center justify-center text-zinc-600 disabled:text-zinc-300"
               >
                 <Minus className="size-4" />
@@ -172,7 +276,11 @@ export function ProductVariantSelector({
                 type="button"
                 aria-label="Increase variant quantity"
                 disabled={!selectedVariant || selectedQuantity >= Math.min(selectedVariant.stock, 99)}
-                onClick={() => setQuantity((current) => current + 1)}
+                onClick={() => {
+                  if (currentAction.current !== actionSnapshot) return
+                  currentAction.current = null
+                  setQuantity((current) => current + 1)
+                }}
                 className="flex size-11 items-center justify-center text-zinc-600 disabled:text-zinc-300"
               >
                 <Plus className="size-4" />
@@ -182,7 +290,7 @@ export function ProductVariantSelector({
           <Button
             type="button"
             onClick={handleAddToCart}
-            disabled={!selectedVariant}
+            disabled={!canUseCurrentCart}
             className="h-auto w-full rounded-xl bg-zinc-900 py-4 text-lg font-semibold text-white hover:bg-zinc-700 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-400"
           >
             Add Selection to Cart
@@ -202,6 +310,7 @@ export function ProductVariantSelector({
         <DisabledVariantPurchase />
       )}
     </section>
+    </>
   )
 }
 

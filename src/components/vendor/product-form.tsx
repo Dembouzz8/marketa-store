@@ -15,8 +15,13 @@ import { Input } from "@/components/ui/input"
 import { toast } from "@/components/ui/use-toast"
 import { createSupabaseBrowserClient } from "@/lib/supabase-browser"
 import { categoryMatchesSlug } from "@/lib/storefront"
-import { cn } from "@/lib/utils"
+import { cn, formatNaira } from "@/lib/utils"
 import { resolveVendorCategoryCode } from "@/lib/vendor-categories"
+import {
+  parseStoredPriceOverride,
+  parseVendorPriceText,
+  type VendorPrice,
+} from "@/lib/vendor/variant-pricing"
 import type { VendorOptionCategory, VendorProduct } from "@/types"
 
 interface ProductFormProps {
@@ -81,8 +86,19 @@ export function ProductForm({
   const [name, setName] = useState(product?.name ?? "")
   const [description, setDescription] = useState(product?.description ?? "")
   const [price, setPrice] = useState(
-    product ? String(Number(product.price)) : ""
+    product ? String(product.price) : ""
   )
+  const verifiedBasePrice = useRef<VendorPrice | null>(
+    product ? parseVendorPriceText(String(product.price)) : null
+  )
+  const deliberatePriceEdit = useRef(false)
+  const reconciliationBlocked = useRef(false)
+  const completionBlocked = useRef(false)
+  const priceReviewBlocked = useRef(false)
+  const [reconciliationRequired, setReconciliationRequired] = useState(false)
+  const [completionFailed, setCompletionFailed] = useState(false)
+  const [priceReviewRequired, setPriceReviewRequired] = useState(false)
+  const [isSaving, setIsSaving] = useState(false)
   const [stock, setStock] = useState(product ? String(product.stock) : "")
   const initialCategoryCode = product
     ? resolveVendorCategoryCode(product, categoryOptions ?? [])
@@ -113,6 +129,8 @@ export function ProductForm({
   const [errors, setErrors] = useState<FormErrors>({})
   const [isPending, startTransition] = useTransition()
   const previewUrls = useRef(new Set<string>())
+  const uploadedImageUrls = useRef(new Map<string, string>())
+  const saveInFlight = useRef(false)
   const remainingImageSlots = Math.max(0, MAX_PRODUCT_IMAGES - imageItems.length)
 
   useEffect(() => {
@@ -125,14 +143,14 @@ export function ProductForm({
 
   const validate = () => {
     const nextErrors: FormErrors = {}
-    const numericPrice = Number(price)
+    const parsedPrice = parseVendorPriceText(price)
     const numericStock = Number(stock)
 
     if (name.trim().length < 3) {
       nextErrors.name = "Product name must be at least 3 characters."
     }
-    if (!price || !Number.isFinite(numericPrice) || numericPrice <= 0) {
-      nextErrors.price = "Price must be greater than zero."
+    if (!parsedPrice) {
+      nextErrors.price = "Enter an exact price from ₦0.01 to ₦9,999,999,999.99, with at most two decimal places."
     }
     if (
       !isVariantProduct &&
@@ -222,6 +240,7 @@ export function ProductForm({
     setImageItems((current) =>
       current.filter((candidate) => candidate.id !== id)
     )
+    uploadedImageUrls.current.delete(id)
     setErrors((current) => ({ ...current, images: undefined }))
   }
 
@@ -233,6 +252,8 @@ export function ProductForm({
             item.kind === "new"
         )
         .map(async (item) => {
+          const previousUrl = uploadedImageUrls.current.get(item.id)
+          if (previousUrl) return [item.id, previousUrl] as const
           const extension = getImageExtension(item.file.type)
           if (!extension) throw new Error("Unsupported image type.")
 
@@ -247,6 +268,7 @@ export function ProductForm({
             .from("product-images")
             .getPublicUrl(path)
 
+          uploadedImageUrls.current.set(item.id, data.publicUrl)
           return [item.id, data.publicUrl] as const
         })
     )
@@ -257,13 +279,23 @@ export function ProductForm({
   const handleSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
 
+    if (saveInFlight.current || reconciliationBlocked.current ||
+        completionBlocked.current || priceReviewBlocked.current) return
     if (!validate()) return
+    const intendedPrice = parseVendorPriceText(price)
+    if (!intendedPrice) return
+    saveInFlight.current = true
+    setIsSaving(true)
 
     startTransition(async () => {
       setErrors({})
       let saveStage: "upload" | "product" = "upload"
 
       try {
+        if (product && !verifiedBasePrice.current) {
+          setErrors({ form: "The stored base price could not be verified. Reload this product before saving." })
+          return
+        }
         const uploadedImages = await uploadImages(imageItems)
         const imageUrls = imageItems.map((item) =>
           item.kind === "existing" ? item.url : uploadedImages.get(item.id) ?? ""
@@ -276,11 +308,14 @@ export function ProductForm({
           throw new Error("Invalid product image state.")
         }
 
+        const oldPrice = verifiedBasePrice.current
+        const priceChanged = !product ||
+          (deliberatePriceEdit.current && oldPrice?.kobo !== intendedPrice.kobo)
         const payload = {
           vendor_id: vendorId,
           name: name.trim(),
           description: description.trim() || null,
-          price: Number(price),
+          ...(priceChanged ? { price: intendedPrice.naira } : {}),
           ...(!product || categoryChanged
             ? { category: selectedCategory!.name }
             : {}),
@@ -294,18 +329,81 @@ export function ProductForm({
         }
 
         saveStage = "product"
-        const { error } = product
-          ? await supabase
-              .from("products")
-              .update(payload)
-              .eq("id", product.id)
-              .eq("vendor_id", vendorId)
-          : await supabase.from("products").insert(payload)
-
-        if (error) throw error
+        if (product) {
+          let update = supabase.from("products").update(payload)
+            .eq("id", product.id).eq("vendor_id", vendorId)
+          if (priceChanged) update = update.eq("price", oldPrice!.naira)
+          let response: { data: unknown; error: unknown } | null = null
+          try {
+            response = await update.select("id, vendor_id, price").maybeSingle()
+          } catch {
+            response = { data: null, error: true }
+          }
+          const row = response?.data
+          const readPrice = parseStoredPriceOverride(
+            row && typeof row === "object" ? { price_override: (row as { price?: unknown }).price } : null
+          )
+          if (response && response.error === null &&
+              Object.prototype.hasOwnProperty.call(response, "data") &&
+              row && typeof row === "object" &&
+              (row as { id?: unknown }).id === product.id &&
+              (row as { vendor_id?: unknown }).vendor_id === vendorId &&
+              readPrice.valid && readPrice.price &&
+              (!priceChanged || readPrice.price.kobo === intendedPrice.kobo)) {
+            verifiedBasePrice.current = readPrice.price
+            setPrice(String(readPrice.price.naira))
+            deliberatePriceEdit.current = false
+          } else {
+            let fresh: { data: unknown; error: unknown } | null = null
+            try {
+              fresh = await supabase.from("products").select("id, vendor_id, price")
+                .eq("id", product.id).eq("vendor_id", vendorId).maybeSingle()
+            } catch {
+              // An uncertain mutation cannot be repeated without a verified owned read.
+            }
+            const freshRow = fresh?.data
+            const freshPrice = parseStoredPriceOverride(
+              freshRow && typeof freshRow === "object" && !Array.isArray(freshRow)
+                ? { price_override: (freshRow as { price?: unknown }).price } : null
+            )
+            if (fresh && fresh.error === null &&
+                Object.prototype.hasOwnProperty.call(fresh, "data") &&
+                freshRow && typeof freshRow === "object" &&
+                (freshRow as { id?: unknown }).id === product.id &&
+                (freshRow as { vendor_id?: unknown }).vendor_id === vendorId &&
+                freshPrice.valid && freshPrice.price) {
+              verifiedBasePrice.current = freshPrice.price
+              if (priceChanged) {
+                priceReviewBlocked.current = true
+                setPriceReviewRequired(true)
+              } else {
+                setPrice(String(freshPrice.price.naira))
+                deliberatePriceEdit.current = false
+              }
+              setErrors({ form: priceChanged
+                ? `The base price changed or the save could not be confirmed. Current stored price: ${formatNaira(freshPrice.price.naira)}. Review your unsaved price and save again deliberately.`
+                : "The product save could not be confirmed. Review current product details before saving again." })
+            } else {
+              reconciliationBlocked.current = true
+              setReconciliationRequired(true)
+              verifiedBasePrice.current = null
+              setErrors({ form: "The product save could not be confirmed and the product is unavailable. Reload before trying again." })
+            }
+            return
+          }
+        } else {
+          const { error } = await supabase.from("products").insert(payload)
+          if (error) throw error
+        }
 
         toast({ title: product ? "Product updated" : "Product created" })
-        await onSuccess()
+        try {
+          await onSuccess()
+        } catch {
+          completionBlocked.current = true
+          setCompletionFailed(true)
+          setErrors({ form: "Product saved, but navigation did not finish. Reload the product list before making another change." })
+        }
       } catch {
         const message =
           saveStage === "upload"
@@ -317,6 +415,9 @@ export function ProductForm({
           description: message,
           variant: "destructive",
         })
+      } finally {
+        saveInFlight.current = false
+        setIsSaving(false)
       }
     })
   }
@@ -330,6 +431,12 @@ export function ProductForm({
         <p className="rounded-lg bg-red-50 px-3 py-2 text-sm text-red-600">
           {errors.form}
         </p>
+      )}
+      {priceReviewRequired && !reconciliationRequired && (
+        <Button type="button" variant="outline" disabled={isSaving}
+          onClick={() => { priceReviewBlocked.current = false; setPriceReviewRequired(false) }}>
+          Review current price and keep my draft
+        </Button>
       )}
 
       <div className="grid gap-5 sm:grid-cols-2">
@@ -369,10 +476,16 @@ export function ProductForm({
               ₦
             </span>
             <Input
-              type="number"
+              type="text"
+              inputMode="decimal"
+              autoComplete="off"
               value={price}
-              min={1}
-              onChange={(event) => setPrice(event.target.value)}
+              onChange={(event) => {
+                if (saveInFlight.current) return
+                deliberatePriceEdit.current = true
+                setPrice(event.target.value)
+              }}
+              disabled={isSaving}
               className="h-11 rounded-lg border-zinc-200 pl-8"
               required
             />
@@ -621,7 +734,7 @@ export function ProductForm({
       <div className="flex flex-col-reverse gap-3 border-t border-zinc-200 pt-5 sm:flex-row sm:justify-end">
         <Button
           type="submit"
-          disabled={isPending}
+          disabled={isPending || isSaving || reconciliationRequired || completionFailed || priceReviewRequired}
           className="h-11 rounded-lg bg-amber-500 px-6 font-semibold text-zinc-900 hover:bg-amber-400"
         >
           {isPending ? (
