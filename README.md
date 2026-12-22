@@ -14,6 +14,48 @@ Marketa is a premium multi-vendor marketplace storefront for Nigerian vendors. I
 - lucide-react icons
 - canvas-confetti for payment success feedback
 
+## Current Variant Pricing Release
+
+As of 2026-12-22, variant pricing implementation and production activation are
+complete with the validation limits below. Supabase project
+`jznuklvrhfivbdsxgiwv` has 45 applied migrations, ending with
+`20261222142530_reactivate_vendor_variant_price_writer.sql`. The live
+`marketa-store.vercel.app` alias serves production deployment
+`dpl_C98ZrkPKJBbbp2CP9Do9fCkf7gtj` from release commit
+`26728fc2ca75968fa789f98e10138960f49ef41d`. Earlier release and
+disabled-feature statements below describe their dated checkpoints.
+
+Each Basic or Universal variant combination may have its own optional
+`price_override`; NULL inherits the product's base price. Public catalogue
+cards show effective starting prices or ranges, and product details show the
+selected combination's effective price. The cart rechecks stored prices and
+reconciles changes inline without a separate price-acceptance control.
+Authenticated checkout submits reviewed unit prices. The trusted database
+constructor enforces reviewed prices for new orders, rechecks current effective
+prices, and retains immutable financial and variant snapshots. Matching
+historical attempts can replay their stored totals without repricing.
+
+The vendor editor is enabled by Production
+`VENDOR_VARIANT_PRICE_WRITES_ENABLED=true`. Only `authenticated` has EXECUTE
+on `public.update_vendor_product_variant_price(uuid,numeric,numeric)`;
+the function requires an active vendor owning the combination, validates the
+price, and uses compare-and-set against the expected override. Application
+roles have no direct variant price table-write permission. On a security or
+integrity failure, apply a forward migration revoking the writer's
+`authenticated` grant, set the Production capability to `false`, and
+verify the effective live deployment is contained. Preserve legitimate price
+overrides and keep compatible customer checkout operational; do not reverse
+the six pricing migrations or restore incompatible checkout code.
+
+Live Basic and Universal price edits, the authenticated vendor editor display,
+customer price propagation after a live edit, real payment initialization and
+settlement, and initialized-attempt recovery remain unverified in production
+by owner acceptance. Earlier browser scenarios and full-system backup recovery
+also retain the limits recorded in [CODEX_HANDOFF.md](docs/CODEX_HANDOFF.md).
+This release does not complete payout hardening, n8n delivery and scheduler
+work, deferred order operations, or the paused homepage redesign. See
+[STOREFRONT_V2.md](STOREFRONT_V2.md) for the feature contract.
+
 ## Getting Started
 
 Install dependencies:
@@ -58,6 +100,9 @@ npm run build
   and configure the corresponding Supabase Auth URLs. The application does not
   infer this value from request or forwarded-host data and fails closed when
   the value is missing or invalid.
+- `VENDOR_VARIANT_PRICE_WRITES_ENABLED`: Server-only vendor edit capability.
+  Exact `true` exposes the Basic and Universal price controls; any other value
+  hides them. Database EXECUTE grants remain the authorization boundary.
 
 Configure Paystack's webhook URL to point to the Supabase
 `paystack-webhook` Edge Function. That webhook and the database finalization
@@ -171,7 +216,8 @@ verified Auth user, while required full name and phone values come from the
 separate `public.customer_profiles` table.
 
 Authenticated checkout sends a Bearer access token plus a checkout attempt,
-product IDs and quantities, and a shipping-address snapshot.
+product IDs, selected variant IDs where applicable, quantities, reviewed unit
+prices, and a shipping-address snapshot.
 `handle-checkout` verifies the user and stores the verified Auth UUID in
 `orders.customer_id`; customer order history at `/account/orders` is filtered
 to that owner. Historical orders with `customer_id = NULL` remain unowned and
@@ -367,10 +413,10 @@ pass; the safe reconciliation and financial rollback behavior did. Production
 deployment did not exercise a live payment. The owner explicitly waived a
 fresh C3 production backup and accepted reduced recovery protection.
 
-The unchanged purchase-insertion guard remains enabled. At the C3 checkpoint,
+The unchanged purchase-insertion guard remained enabled. At the C3 checkpoint,
 generic variants were draft-only; customer option selection, trusted variant
 checkout, variant purchasing, and controlled publication were unavailable.
-Customer variant purchasing still requires separate integration and validation.
+Their later activation is documented in the current release section above.
 
 **Batch 2C-D2 trusted variant order construction is complete and installed in
 production** through
@@ -388,18 +434,19 @@ service-role-only authority for trusted server-side construction. It uses a
 private, single-use order-item insertion authorization and creates immutable
 variant snapshots. Construction does not deduct stock and does not mutate
 payments, payment events, financial ledgers, or the paid-order outbox. The
-accepted D4-1 checkout handler now calls this RPC for trusted order
-construction, while the checkout gate still rejects variant-bearing requests.
+accepted D4-1 checkout handler called this RPC for trusted order
+construction. At that checkpoint, its gate still rejected variant-bearing
+requests.
 
 At the D2 checkpoint, variant parents and rows were draft-only under both
 publication constraints. The two-session active-variant races were unverified
 then; D5-1 later passed all eight concurrency races. Customer variant
-purchasing remains disabled.
+purchasing was disabled at that checkpoint.
 
 **Batch 2C-D3-A1 public product and variant projection is complete and
 production-installed** through
 `20261106105539_add_public_product_variant_projection.sql`. The production
-ledger contains 34 migrations through `20261106105539`. The installed
+ledger contained 34 migrations at that checkpoint through `20261106105539`. The installed
 `public.public_storefront_products` view is an allowlisted, security-invoker,
 security-barrier read surface. The hardened
 `public.get_public_product_variant_projection(uuid)` RPC exposes only eligible
@@ -412,10 +459,10 @@ availability never falls back to parent stock. All fixture changes rolled
 back. Production installation preserved the C3 private-table ACL matrix and
 existing financial and business data.
 
-**Batch 2C-D3-A2 is committed and its production application release is
-complete.** Commit `f5fc62be2265059b839068cbf21d816e1ec3df8d` is deployed in
+**Batch 2C-D3-A2 was committed and its production application release was
+complete.** Commit `f5fc62be2265059b839068cbf21d816e1ec3df8d` ran in
 READY deployment `dpl_3g33aQTzfGDr3Mbow9YnY4eALTtU` at
-`https://marketa-store.vercel.app`. The production storefront now uses the
+`https://marketa-store.vercel.app` at that checkpoint. The storefront used the
 D3-A1 public view for the homepage, catalogue and
 search, product detail, vendor storefront, related products, and same-vendor
 recommendations. Ordinary products retain parent-stock availability and their
@@ -429,7 +476,7 @@ generalized one-to-three-axis explicit combinations. It resolves the exact
 selected variant UUID, rejects zero-stock or nonexistent combinations, clears
 dependent values that become invalid, and includes the corrected multi-axis
 switching behavior. Null or malformed projection data fails closed. Variant
-Add to Cart remains disabled and the selector cannot create a parent-only cart
+Add to Cart was disabled and the selector could not create a parent-only cart
 line.
 
 D3-A2 also includes punctuation-safe catalogue search and bounded pagination
@@ -448,7 +495,7 @@ the homepage, catalogue, search, filters and sorting, pagination recovery,
 ordinary detail and cart behavior, vendor storefront, eligible
 recommendations, selector keyboard/pointer operation, image delivery, and
 375 px, 768 px, and 1280 px layouts. Positive variant behavior used isolated
-synthetic fixtures because no variant product is currently published. The
+synthetic fixtures because no variant product was published at that checkpoint. The
 public catalogue had fewer than 24 matching products, so generated multi-page
 links could not be exercised. No live sold-out ordinary product was available,
 separate same-vendor content can be absent when no eligible data exists, and
@@ -463,16 +510,16 @@ with 22,641 shared hits. These are synthetic measurements rather than
 production performance guarantees. Performance assessment remains required
 before broad storefront rollout.
 
-**Batch 2C-D3-A3 is released to production.** Commit
-`1fe86986fd9109fca48d3f3ce46e3f9595a3b4cc` is running in READY deployment
+**Batch 2C-D3-A3 was released at its historical checkpoint.** Commit
+`1fe86986fd9109fca48d3f3ce46e3f9595a3b4cc` ran in READY deployment
 `dpl_CV1t5UvuqRYDoxPTEqXgcQ8G1XH4` at
 `https://marketa-store.vercel.app`. The released cart contract uses the
 discriminated `CartItemV1` type for ordinary and variant lines. Every line has
 an exact deterministic `cartLineId`, so ordinary products and specific
 product-variant combinations have distinct identities without name-based or
 parent-only fallback. Variant lines are structurally supported, but the
-customer selector still cannot add them and customer variant purchasing
-remains disabled. Ordinary Add to Cart remains functional.
+customer selector could not add them and customer variant purchasing was
+disabled. Ordinary Add to Cart remained functional at that checkpoint.
 
 The existing `marketa-cart` Zustand persistence record is now version 1.
 Supported version-0 ordinary carts migrate through the accepted normalizer;
@@ -508,7 +555,7 @@ future-version protection, healthy ordinary checkout entry, variant checkout
 blocking, zero-write cart visibility, and mobile cart layout. A rendered
 variant-selector browser scenario was not executed because the public catalogue
 has no published variant fixture. Dedicated selector source tests passed and
-continue to prove that purchasing is disabled; the unexecuted rendered case is
+proved that purchasing was disabled at that checkpoint; the unexecuted rendered case is
 not recorded as passed.
 
 Post-release production smoke testing passed ordinary Add to Cart, navbar cart
@@ -520,7 +567,7 @@ entry remained enabled and redirected the signed-out session to the login flow
 while preserving the cart. Authenticated checkout was not exercised, and no
 payment was initiated. The production catalogue had no published variant
 fixture, so the rendered variant-selector browser case remained unexecuted;
-variant purchasing remains disabled.
+variant purchasing was disabled at that checkpoint.
 
 This pre-launch release uses a forward-fix-first policy. The owner accepted the
 limited version-1 cart rollback risk and cancelled the proposed compatibility
@@ -529,9 +576,9 @@ version-1 carts because that build can treat them as empty and overwrite their
 persisted contents. If a release defect is found, preserve version-1 cart data
 and ship a forward fix rather than restoring the original D3-A2 application.
 
-**Batch 2C-D3-A4 is released to production.** Commit
-`f9b2a3c6badc911d3ba56220807f8cbc5a1cd825` is deployed at
-`https://marketa-store.vercel.app`, and the owner completed the production
+**Batch 2C-D3-A4 was released to production.** Commit
+`f9b2a3c6badc911d3ba56220807f8cbc5a1cd825` ran at
+`https://marketa-store.vercel.app` at that checkpoint, and the owner completed the production
 smoke test successfully. It adds an explicit client-side checkout-separation
 layer with discriminated ordinary and variant checkout identities. Variant
 identity retains the exact `product_variant_id`; only a wholly valid ordinary
@@ -578,17 +625,18 @@ The production authenticated session was verified; direct REST access to both
 API denial and hosted non-payment checks also passed. The vendor order list and
 detail pages use
 mobile cards and wrapping layouts without changing their server authorization,
-snapshot presentation, or financial calculations. Variant purchasing remains
-disabled. The owner confirms there are no active n8n workflows.
+snapshot presentation, or financial calculations. Variant purchasing was
+disabled at that D4 checkpoint. The owner confirmed there were no active n8n
+workflows.
 
-The accepted production application is release commit
+At the D4 checkpoint, the accepted production application was release commit
 `9dce8f85bce4ce4d607f4e51b06c74219f5ff13e`, Vercel deployment
 `dpl_BsqB5u12QCHmqRdEnYyrPp98PaUY`, connected to production Supabase project
-`jznuklvrhfivbdsxgiwv`. All 36 canonical database migrations are now applied,
+`jznuklvrhfivbdsxgiwv`. At that checkpoint, 36 database migrations were applied,
 including D4-3
 `20261113092035_restrict_order_base_table_select.sql`, whose SHA-256 is
 `d37c3f279962e3432f3a4d03cf4dcab1de0fcf6cb69c934eaf96631e8cf31411`.
-The accepted production `handle-checkout` is ACTIVE with ID
+The accepted production `handle-checkout` was ACTIVE at that checkpoint with ID
 `75f93fff-bb2a-4af8-89c0-4b34f51152b4`, version `1`, and `verify_jwt=false`;
 its source SHA-256 is
 `a2416556eae4cab9b4ac98e74ffe2e057db412122f4582b9004e8b826667b12d`.
@@ -604,22 +652,22 @@ concurrency races. Canonical-versus-installed RPC parity passed, including the
 corrected actor binding; security, ACL, locking, release-default, and failure
 behavior review identified no technical defect.
 
-D5-1 is installed and verified in production as
+D5-1 was installed and verified in production as
 `20261117211005_add_secure_variant_publication_authority.sql`. The publication
 RPC owner, security settings, and EXECUTE grants passed production verification;
 its stored source body matched the canonical migration. The private release
-control is FALSE, its authorization table has zero rows, and production has
-zero active variant products and zero active variants. Vendor publication is
-not enabled: `VARIANT_PUBLICATION_UI_ENABLED` must remain disabled or unset.
-D5-2A and D5-2B are accepted, and D5-2C preparation is complete. Customer
-variant purchasing is next; variant checkout remains disabled, and D5-3 and
-later activation stages remain gated. The accepted Race H application
+control was FALSE, its authorization table had zero rows, and production had
+zero active variant products and variants at that checkpoint. Vendor
+publication was not enabled then: `VARIANT_PUBLICATION_UI_ENABLED` was
+disabled or unset. D5-2A and D5-2B were accepted, and D5-2C preparation was
+complete. Customer variant purchasing was the next stage; variant checkout
+was disabled and D5-3 and later activation stages remained gated. The accepted Race H application
 contract is one publication operation per transaction. Multiple publication
 operations inside one explicit transaction can invert D2 lock ordering and
 produce PostgreSQL deadlock SQLSTATE `40P01`; this is a D5-2 interface
 constraint, not an unresolved D5-1 correctness failure.
 
-The release status is:
+The historical release status at the D5-2C checkpoint was:
 
 - **2C-D3-A2 — Complete:** committed, deployed READY, and production
   smoke-tested. Ordinary commerce remains available; the selector, hardened
@@ -638,19 +686,20 @@ The release status is:
 - **2C-D4-3 — Production-complete:** canonical order base-table SELECT
   restriction was the 35th production migration.
 - **2C-D5-1 — Production-installed and verified:** canonical publication
-  authority is the 36th production migration. Release control remains FALSE;
-  no variant products or combinations were activated.
+  authority was the 36th production migration. Release control was FALSE;
+  no variant products or combinations had been activated.
 - **2C-D5-2A/B/C — Preparation complete:** D5-2A and D5-2B are accepted;
-  D5-2C is complete. Vendor publication remains disabled. Customer variant
-  purchasing is next; D5-3 and later activation stages remain gated.
+  D5-2C was complete. Vendor publication was disabled. Customer variant
+  purchasing was next; D5-3 and later activation stages remained gated.
 
 Positive payment initialization was tested only through restricted local Deno
 with a mocked provider, not through a payable hosted request. Paystack remains
 in test mode. The accepted historical test-payment discrepancies remain
 unchanged, and historical test-data cleanup remains a prelaunch backlog. There
-are no active n8n workflows. Production has no active variant products or
-variants. D5-1 publication authority is installed with release control FALSE,
-and variant checkout and customer purchasing remain disabled.
+were no active n8n workflows at that checkpoint. Production had no active
+variant products or variants. D5-1 publication authority was installed with
+release control FALSE, and variant checkout and customer purchasing were
+disabled then.
 
 When Marketa adopts a custom domain, update `MARKETA_SITE_URL`, relevant
 Supabase Site URL and recovery redirect settings, seller invitation
