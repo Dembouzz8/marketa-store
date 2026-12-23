@@ -77,7 +77,7 @@ export default async function Home() {
           })}
         </div>
         <Link href="/products" className="muse-text-link">Browse all products, with filters <ArrowRight size={16} /></Link>
-        <p className="muse-result-line">{products.length ? "Fresh finds from across the market" : "New products are on the way"}</p>
+        {products.length > 0 && <p className="muse-result-line"><b>{products.length} products</b> · Newest first</p>}
         {products.length ? <div className="muse-product-grid">
           {products.map((product, index) => {
             const vendor = vendorById.get(product.vendor_id)
