@@ -545,6 +545,30 @@
 @media(max-width:760px) {.rd3.sell {padding-bottom:90px;} .rd3 .sell-hero-in {padding-block:42px 58px;} }
 @media(prefers-reduced-motion:reduce) {.rd3 *,.rd3 *::before,.rd3 *::after {animation:none!important;transition:none!important;scroll-behavior:auto!important;}}
 
+/* RD-3.1: scope the corrected forms without changing sign-in or recovery. */
+.rd3 .rd31-field-grid,.rd3 .rd31-registration-row {display:grid;gap:20px 16px;min-width:0;}
+.rd3 .rd31-field-grid > div,.rd3 .rd31-registration-row > div {min-width:0;}
+.rd3 .rd31-full {grid-column:1/-1;}
+.rd3 .rd31-hint {font-size:13px;line-height:1.5;color:var(--muted);margin:7px 0 0;}
+.rd3 .rd31-application .rd31-hint {margin:7px 0 9px;}
+.rd3 .rd31-application :is(input:not([type="checkbox"]),select) {height:56px;min-height:56px;width:100%;}
+.rd3 .rd31-application select {appearance:none;border:1.5px solid var(--hairline);border-radius:14px;background:white;color:var(--ink);font:inherit;font-size:16px;padding:14px 44px 14px 47px;cursor:pointer;}
+.rd3 .rd31-application select:has(option:checked[value=""]) {color:#93a198;}
+.rd3 .rd31-application select option {color:var(--ink);}
+.rd3 .rd31-application > div:first-child {border-bottom:0;padding-bottom:16px;}
+.rd3 .rd31-application > div:last-child {padding-top:0;}
+.rd3 .rd31-application select:hover {border-color:var(--brand-200);}
+.rd3 .rd31-application select:focus {outline:none;border-color:var(--brand-500);box-shadow:0 0 0 4px #25854126;}
+.rd3 .rd31-application .rd31-select-chevron {left:auto;right:16px;}
+.rd3 .rd31-application textarea {height:112px;min-height:112px;line-height:1.55;}
+.rd3 .rd31-registration .rd31-field-icon {position:absolute;top:50%;translate:0 calc(-50% + 4px);pointer-events:none;}
+.rd3 .rd31-registration .rd31-error {margin-top:6px;color:var(--tomato);font-size:13px;line-height:1.5;}
+.rd3 .rd31-registration .strength b {min-width:0;font-size:12px;white-space:nowrap;}
+.rd3 .rd31-registration .strength {gap:8px;}
+.rd3 .rd31-registration .strength-bars {min-width:32px;}
+@media(min-width:640px) {.rd3 .rd31-field-grid,.rd3 .rd31-registration-row {grid-template-columns:minmax(0,1fr) minmax(0,1fr);}}
+@media(min-width:920px) {.rd3.rd31-signup .auth-form-panel {padding-top:60px;} .rd3.rd31-signup .rd3-form-content {margin-block:0;}}
+
 /* ---------- Vendor storefronts + vendors directory ----------
    Same market identity as the sell hero: deep green banner, string
    lights, stall awning edge, marigold accents. Vendor names are text

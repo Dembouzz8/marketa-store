@@ -3,6 +3,8 @@
 import { revalidatePath } from "next/cache"
 import { redirect } from "next/navigation"
 
+import { validateCustomerProfile } from "@/lib/customer-registration"
+
 import { createSupabaseServerClient } from "@/lib/supabase-server"
 
 export type ProfileSaveResult = {
@@ -18,30 +20,11 @@ export type ProfileSaveResult = {
   }
 }
 
-function normalizeRequiredText(value: FormDataEntryValue | null) {
-  if (typeof value !== "string") return ""
-
-  return value.trim()
-}
-
 export async function saveCustomerProfile(
   formData: FormData
 ): Promise<ProfileSaveResult> {
-  const fullName = normalizeRequiredText(formData.get("full_name"))
-  const phone = normalizeRequiredText(formData.get("phone"))
-  const fieldErrors: NonNullable<ProfileSaveResult["fieldErrors"]> = {}
-
-  if (!fullName) {
-    fieldErrors.full_name = "Enter your full name."
-  } else if (fullName.length > 120) {
-    fieldErrors.full_name = "Full name must be 120 characters or fewer."
-  }
-
-  if (!phone) {
-    fieldErrors.phone = "Enter your phone number."
-  } else if (phone.length > 32) {
-    fieldErrors.phone = "Phone number must be 32 characters or fewer."
-  }
+  const { values: { full_name: fullName, phone }, errors: fieldErrors } =
+    validateCustomerProfile(formData.get("full_name"), formData.get("phone"))
 
   if (Object.keys(fieldErrors).length > 0) {
     return {

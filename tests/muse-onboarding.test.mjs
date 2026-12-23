@@ -13,10 +13,20 @@ function all(node, predicate, found = []) {
   all(node.props?.children, predicate, found)
   return found
 }
+function loadLibrary(file) {
+  const loaded = { exports: {} }
+  const source = fs.readFileSync(new URL(`../src/lib/${file}.ts`, import.meta.url), "utf8")
+  vm.runInNewContext(ts.transpileModule(source, { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 } }).outputText,
+    { module: loaded, exports: loaded.exports, require(name) { return loadLibrary(name.replace("./", "")) } })
+  return loaded.exports
+}
 function harness(file, options = {}) {
   const state = [], calls = [], redirects = []
   let cursor = 0
   const mocks = {
+    "@/lib/customer-registration": loadLibrary("customer-registration"),
+    "@/lib/password-strength": loadLibrary("password-strength"),
+    "@/lib/storefront": { STORE_CATEGORIES: loadLibrary("storefront").STORE_CATEGORIES },
     "react/jsx-runtime": runtime,
     "react": { useMemo: factory => factory(), useRef: () => ({ current: null }), useEffect() {},
       useState(initial) { const index = cursor++; if (!(index in state)) state[index] = initial
@@ -80,14 +90,14 @@ test("login errors remain public and loading disables submission", async () => {
   assert.ok(!JSON.stringify(h.render()).includes("PRIVATE_DETAILS"))
   assert.equal(h.redirects.length, 0)
 })
-test("registration keeps email/password/confirmation, six-character policy, and confirmation feedback", async () => {
+test("registration captures profile details, eight-character policy, and confirmation feedback", async () => {
   const h = harness(register)
-  assert.deepEqual(all(h.render(), n => n.type === "input").map(n => n.props.name), ["email", "password", "confirmPassword"])
-  h.change("email", "fixture@example.test"); h.change("password", "12345"); h.change("confirmPassword", "12345")
+  assert.deepEqual(all(h.render(), n => n.type === "input").map(n => n.props.name), ["full_name", "phone", "email", "password", "confirmPassword"])
+  h.change("full_name", " Fixture Person "); h.change("phone", "0803 123 4567"); h.change("email", "fixture@example.test"); h.change("password", "12345"); h.change("confirmPassword", "12345")
   await h.submit(); assert.equal(h.calls.length, 0)
-  h.change("password", "123456"); h.change("confirmPassword", "654321")
+  h.change("password", "12345678"); h.change("confirmPassword", "87654321")
   await h.submit(); assert.equal(h.calls.length, 0)
-  h.change("confirmPassword", "123456")
+  h.change("confirmPassword", "12345678")
   await h.submit()
   assert.equal(h.calls[0].options.emailRedirectTo, "https://example.test/account/auth/callback")
   assert.equal(all(h.render(), n => n.props.role === "status").length, 1)
@@ -95,7 +105,7 @@ test("registration keeps email/password/confirmation, six-character policy, and 
 test("registration preserves immediate-session profile setup and public failure", async () => {
   for (const result of [{ data: { session: {} }, error: null }, { data: {}, error: { message: "PRIVATE" } }]) {
     const h = harness(register, { result })
-    for (const [name, value] of [["email", "fixture@example.test"], ["password", "123456"], ["confirmPassword", "123456"]]) h.change(name, value)
+    for (const [name, value] of [["full_name", "Fixture Person"], ["phone", "0803 123 4567"], ["email", "fixture@example.test"], ["password", "12345678"], ["confirmPassword", "12345678"]]) h.change(name, value)
     await h.submit()
     assert.deepEqual(h.redirects, result.error ? [] : ["/account/profile?setup=1"])
     if (result.error) assert.equal(all(h.render(), n => n.props.role === "alert").length, 1)

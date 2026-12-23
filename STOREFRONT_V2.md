@@ -411,6 +411,13 @@ implemented customer routes are:
 
 Customer profile data is stored in `public.customer_profiles`, separately from
 Auth metadata. A complete checkout profile requires `full_name` and `phone`.
+New customer registration captures both fields. Validated registration metadata
+can initialize a missing profile after confirmed authentication, using the
+authenticated owner's existing RLS permissions. Existing profiles are never
+overwritten automatically. Complete profiles skip setup; older, incomplete or
+failed initializations retain manual profile completion. New registration uses
+an application-enforced eight-character password minimum and local strength
+guidance; existing sign-in credentials and hosted Auth settings are unchanged.
 Checkout identity comes from trusted sources:
 
 - Email comes from the verified Supabase Auth user.

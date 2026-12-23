@@ -15,7 +15,7 @@ export function MuseAuthShell({ children, mode = "signin" }: {
 }) {
   const application = mode === "apply"
   const signup = mode === "signup"
-  return <main className={`rd3 ${application ? "sell-apply" : "rd-auth-page"}`}>
+  return <main className={`rd3 ${application ? "sell-apply" : signup ? "rd-auth-page rd31-signup" : "rd-auth-page"}`}>
     <div className="wrap"><div className="auth-card">
       {!application && <Link href="/" className="auth-close" aria-label="Close and go to the home page"><X size={17} /></Link>}
       <div className="auth-brand">
@@ -29,7 +29,7 @@ export function MuseAuthShell({ children, mode = "signin" }: {
           {[["Apply", "Your store, your products, your details."], ["Vendor checks", "Identity and business details, checked before you list."], ["Onboarding", "Catalogue, commission and payout details, confirmed with you."]].map(([title, text], index) =>
             <li key={title}><div className="num">{index + 1}</div><div><b>{title}</b><span>{text}</span></div></li>)}
         </ol> : <ul className="auth-benefits">
-          {[[Package, "Your orders together", "See your orders and payment status in your account."], [Zap, "Check out faster", "Your details are ready, so one basket still means one payment."], [Heart, "Keep your wishlist", "Saved pieces stay saved, ready for payday or the next occasion."]].map(([Icon, title, text]) => {
+          {[[Package, "Your orders together", "See your orders and payment status in your account."], [Zap, "Check out faster", "Your details are ready, so one basket still means one payment."], signup ? [Heart, "Your account, ready", "Keep your contact details together for your next order."] : [Heart, "Keep your wishlist", "Saved pieces stay saved, ready for payday or the next occasion."]].map(([Icon, title, text]) => {
             const BenefitIcon = Icon as typeof Package
             return <li key={String(title)}><div className="ab-ic"><BenefitIcon size={20} aria-hidden="true" /></div><div><b>{String(title)}</b><span>{String(text)}</span></div></li>
           })}

@@ -1,12 +1,13 @@
 "use client"
 
 import Link from "next/link"
-import { CheckCircle2, Loader2, Store, Tag, MapPin, UserRound, Mail, Phone } from "lucide-react"
+import { CheckCircle2, Loader2, Store, Tag, MapPin, UserRound, Mail, Phone, ArrowRight, ChevronDown } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { STORE_CATEGORIES } from "@/lib/storefront"
 import { supabase } from "@/lib/supabase"
 
 interface ApplicationValues {
@@ -267,7 +268,7 @@ export function ApplicationForm() {
     <form
       noValidate
       onSubmit={handleSubmit}
-      className="overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm"
+      className="rd31-application overflow-hidden rounded-2xl border border-zinc-200 bg-white shadow-sm"
     >
       <div className="border-b border-zinc-200 px-5 py-6 sm:px-8">
         <h2 className="text-2xl font-semibold tracking-tight text-zinc-900">
@@ -301,9 +302,10 @@ export function ApplicationForm() {
           <legend className="sr-only">Seller application details</legend>
 
 <div className="rd3-application-group"><h3>Your store</h3>
-<div className="grid gap-5 sm:grid-cols-2"><div>
-              <Label htmlFor="business_name">Business Name</Label>
-              <div className="rd3-application-input"><Store size={19} aria-hidden="true" /><Input placeholder="Your store name"
+<div className="rd31-field-grid"><div className="rd31-full">
+              <Label htmlFor="business_name">Store name</Label>
+              <p className="rd31-hint" id="business_name-hint">The name shoppers will see on your storefront and every listing.</p>
+              <div className="rd3-application-input"><Store size={19} aria-hidden="true" /><Input placeholder="For example, Adaeze Fabrics"
                 id="business_name"
                 name="business_name"
                 autoComplete="organization"
@@ -313,19 +315,17 @@ export function ApplicationForm() {
                   updateTextField("business_name", event.target.value)
                 }
                 aria-invalid={Boolean(errors.business_name)}
-                aria-describedby={errors.business_name ? "business_name-error" : undefined}
+                aria-describedby={errors.business_name ? "business_name-hint business_name-error" : "business_name-hint"}
                 className={`mt-2 ${inputClassName}`}
                 required
                /></div>
               <FieldError field="business_name" message={errors.business_name} />
             </div>
 <div>
-              <Label htmlFor="business_category">Business Category</Label>
-              <div className="rd3-application-input"><Tag size={19} aria-hidden="true" /><Input
+              <Label htmlFor="business_category">Business category</Label>
+              <div className="rd3-application-input"><Tag size={19} aria-hidden="true" /><select
                 id="business_category"
                 name="business_category"
-                maxLength={fieldLimits.business_category}
-                placeholder="For example, Fashion or Food & Drinks"
                 value={values.business_category}
                 onChange={(event) =>
                   updateTextField("business_category", event.target.value)
@@ -336,20 +336,22 @@ export function ApplicationForm() {
                 }
                 className={`mt-2 ${inputClassName}`}
                 required
-               /></div>
+              >
+                  <option value="" disabled>Choose a category</option>
+                  {STORE_CATEGORIES.map(category => <option key={category.slug} value={category.name}>{category.name}</option>)}
+                </select><ChevronDown className="rd31-select-chevron" size={14} aria-hidden="true" /></div>
               <FieldError
                 field="business_category"
                 message={errors.business_category}
               />
             </div>
 <div>
-              <Label htmlFor="location">Business Location</Label>
-              <div className="rd3-application-input"><MapPin size={19} aria-hidden="true" /><Input
+              <Label htmlFor="location">Store location</Label>
+              <div className="rd3-application-input"><MapPin size={19} aria-hidden="true" /><Input placeholder="Ikeja, Lagos"
                 id="location"
                 name="location"
                 autoComplete="address-level1"
                 maxLength={fieldLimits.location}
-                placeholder="City and state"
                 value={values.location}
                 onChange={(event) => updateTextField("location", event.target.value)}
                 aria-invalid={Boolean(errors.location)}
@@ -360,11 +362,12 @@ export function ApplicationForm() {
               <FieldError field="location" message={errors.location} />
             </div></div>
 <div>
-              <Label htmlFor="business_description">Business Description</Label>
+              <Label htmlFor="business_description">About your store</Label>
+              <p className="rd31-hint" id="business_description-hint">What you sell and what makes your shop worth visiting, in a sentence or two.</p>
               <textarea placeholder="For example, we sell quality Ankara fabrics and ready to wear pieces, cut and sewn in Lagos."
                 id="business_description"
                 name="business_description"
-                rows={5}
+                rows={3}
                 maxLength={fieldLimits.business_description}
                 value={values.business_description}
                 onChange={(event) =>
@@ -373,8 +376,8 @@ export function ApplicationForm() {
                 aria-invalid={Boolean(errors.business_description)}
                 aria-describedby={
                   errors.business_description
-                    ? "business_description-error"
-                    : undefined
+                    ? "business_description-hint business_description-error"
+                    : "business_description-hint"
                 }
                 className={`mt-2 ${textareaClassName}`}
                 required
@@ -386,11 +389,12 @@ export function ApplicationForm() {
               />
             </div>
 <div>
-              <Label htmlFor="product_summary">Products You Plan to Sell</Label>
-              <textarea
+              <Label htmlFor="product_summary">Products you plan to sell</Label>
+              <p className="rd31-hint" id="product_summary-hint">Tell us about the types of products you intend to list on Marketa.</p>
+              <textarea placeholder="Ankara fabrics, dresses and accessories."
                 id="product_summary"
                 name="product_summary"
-                rows={5}
+                rows={3}
                 maxLength={fieldLimits.product_summary}
                 value={values.product_summary}
                 onChange={(event) =>
@@ -398,7 +402,7 @@ export function ApplicationForm() {
                 }
                 aria-invalid={Boolean(errors.product_summary)}
                 aria-describedby={
-                  errors.product_summary ? "product_summary-error" : undefined
+                  errors.product_summary ? "product_summary-hint product_summary-error" : "product_summary-hint"
                 }
                 className={`mt-2 ${textareaClassName}`}
                 required
@@ -407,9 +411,9 @@ export function ApplicationForm() {
             </div>
 </div>
 <div className="rd3-application-group"><h3>About you</h3>
-<div className="grid gap-5 sm:grid-cols-2"><div>
-              <Label htmlFor="contact_name">Contact Name</Label>
-              <div className="rd3-application-input"><UserRound size={19} aria-hidden="true" /><Input placeholder="Your full name"
+<div className="rd31-field-grid"><div className="rd31-full">
+              <Label htmlFor="contact_name">Owner full name</Label>
+              <div className="rd3-application-input"><UserRound size={19} aria-hidden="true" /><Input placeholder="Adaeze Okafor"
                 id="contact_name"
                 name="contact_name"
                 autoComplete="name"
@@ -426,7 +430,7 @@ export function ApplicationForm() {
               <FieldError field="contact_name" message={errors.contact_name} />
             </div>
 <div>
-              <Label htmlFor="email">Email Address</Label>
+              <Label htmlFor="email">Email address</Label>
               <div className="rd3-application-input"><Mail size={19} aria-hidden="true" /><Input placeholder="you@example.com"
                 id="email"
                 name="email"
@@ -444,7 +448,8 @@ export function ApplicationForm() {
               <FieldError field="email" message={errors.email} />
             </div>
 <div>
-              <Label htmlFor="phone">Phone Number</Label>
+              <Label htmlFor="phone">Phone number</Label>
+              <p className="rd31-hint" id="phone-hint">A Nigerian number, for example 0803 123 4567.</p>
               <div className="rd3-application-input"><Phone size={19} aria-hidden="true" /><Input placeholder="0803 123 4567"
                 id="phone"
                 name="phone"
@@ -455,7 +460,7 @@ export function ApplicationForm() {
                 value={values.phone}
                 onChange={(event) => updateTextField("phone", event.target.value)}
                 aria-invalid={Boolean(errors.phone)}
-                aria-describedby={errors.phone ? "phone-error" : undefined}
+                aria-describedby={errors.phone ? "phone-hint phone-error" : "phone-hint"}
                 className={`mt-2 ${inputClassName}`}
                 required
                /></div>
@@ -463,19 +468,20 @@ export function ApplicationForm() {
             </div></div>
 <div>
               <Label htmlFor="experience">
-                Selling Experience <span className="font-normal text-zinc-500">(optional)</span>
+                Selling experience <span className="font-normal text-zinc-500">(optional)</span>
               </Label>
+              <p className="rd31-hint" id="experience-hint">Tell us a little about your experience selling online or in physical markets.</p>
               <textarea
                 id="experience"
                 name="experience"
-                rows={4}
+                rows={3}
                 maxLength={fieldLimits.experience}
                 value={values.experience}
                 onChange={(event) =>
                   updateTextField("experience", event.target.value)
                 }
                 aria-invalid={Boolean(errors.experience)}
-                aria-describedby={errors.experience ? "experience-error" : undefined}
+                aria-describedby={errors.experience ? "experience-hint experience-error" : "experience-hint"}
                 className={`mt-2 ${textareaClassName}`}
               />
               <FieldError field="experience" message={errors.experience} />
@@ -535,7 +541,7 @@ export function ApplicationForm() {
                 Submitting application...
               </>
             ) : (
-              "Send my application"
+              <>Send my application <ArrowRight size={18} aria-hidden="true" /></>
             )}
           </Button>
         </div>

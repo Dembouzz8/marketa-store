@@ -6,10 +6,8 @@ import { createSupabaseServerClient } from "@/lib/supabase-server"
 
 import { ProfileForm } from "./profile-form"
 
-type CustomerProfile = {
-  full_name: string | null
-  phone: string | null
-}
+import { initializeRegistrationProfile, type CustomerProfileDetails } from "@/lib/initialize-registration-profile"
+import { validateCustomerProfile } from "@/lib/customer-registration"
 
 export default async function CustomerProfilePage({
   searchParams,
@@ -21,17 +19,20 @@ export default async function CustomerProfilePage({
   const supabase = await createSupabaseServerClient()
   const {
     data: { user },
+    error: userError,
   } = await supabase.auth.getUser()
 
-  if (!user) redirect("/account/login")
+  if (userError || !user) redirect("/account/login")
 
-  const { data, error } = await supabase
-    .from("customer_profiles")
-    .select("full_name, phone")
-    .eq("user_id", user.id)
-    .maybeSingle()
-
-  const profile = data as CustomerProfile | null
+  const { data, error } = isSetupMode
+    ? await initializeRegistrationProfile(supabase, user)
+    : await supabase.from("customer_profiles").select("full_name, phone")
+      .eq("user_id", user.id).maybeSingle()
+  const profile = data as CustomerProfileDetails | null
+  if (isSetupMode && !error && profile &&
+    Object.keys(validateCustomerProfile(profile.full_name, profile.phone).errors).length === 0) {
+    redirect("/")
+  }
 
   return (
     <main className="bg-zinc-50 px-4 py-12 sm:px-6 sm:py-16">

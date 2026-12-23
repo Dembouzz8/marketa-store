@@ -3,25 +3,29 @@
 import { MuseAuthShell, MuseAuthNavigation } from "@/components/muse-auth-shell"
 
 import Link from "next/link"
-import { ArrowRight, CheckCircle2, Loader2, LockKeyhole, Mail } from "lucide-react"
+import { ArrowRight, CheckCircle2, Loader2, LockKeyhole, Mail, UserRound, Phone } from "lucide-react"
 import { useMemo, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { MusePasswordInput } from "@/components/muse-password-input"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { validateRegistrationProfile } from "@/lib/customer-registration"
+import { passwordStrength } from "@/lib/password-strength"
 import { createSupabaseBrowserClient } from "@/lib/supabase-browser"
 
 type RegisterErrors = Partial<
-  Record<"email" | "password" | "confirmPassword" | "form", string>
+  Record<"full_name" | "phone" | "email" | "password" | "confirmPassword" | "form", string>
 >
 
-const minimumPasswordLength = 6
+const minimumPasswordLength = 8
 const inputClassName =
   "mt-2 h-11 border-zinc-300 bg-white px-3 text-zinc-900 focus-visible:border-amber-500 focus-visible:ring-amber-500/20"
 
 export default function CustomerRegisterPage() {
   const supabase = useMemo(() => createSupabaseBrowserClient(), [])
+  const [fullName, setFullName] = useState("")
+  const [phone, setPhone] = useState("")
   const [email, setEmail] = useState("")
   const [password, setPassword] = useState("")
   const [confirmPassword, setConfirmPassword] = useState("")
@@ -34,7 +38,8 @@ export default function CustomerRegisterPage() {
     if (isSubmitting) return
 
     const normalizedEmail = email.trim().toLowerCase()
-    const nextErrors: RegisterErrors = {}
+    const profile = validateRegistrationProfile(fullName, phone)
+    const nextErrors: RegisterErrors = { ...profile.errors }
 
     if (!normalizedEmail) {
       nextErrors.email = "Enter your email address."
@@ -67,6 +72,7 @@ export default function CustomerRegisterPage() {
         email: normalizedEmail,
         password,
         options: {
+          data: { marketa_customer_registration: { version: 1, ...profile.values } },
           emailRedirectTo: `${window.location.origin}/account/auth/callback`,
         },
       })
@@ -109,7 +115,7 @@ export default function CustomerRegisterPage() {
           </h1>
           <p className="mt-3 text-sm leading-6 text-zinc-600">
             If confirmation is required, use the link sent to your email to
-            continue to required profile setup.
+            confirm your account and continue shopping.
           </p>
           <div className="mt-7 flex flex-col gap-3 sm:flex-row sm:justify-center">
             <Link
@@ -130,194 +136,81 @@ export default function CustomerRegisterPage() {
     )
   }
 
+  const strength = passwordStrength(password)
   return (
     <MuseAuthShell mode="signup">
-      <div className="rd3-form">
+      <div className="rd3-form rd31-registration">
         <div className="text-center">
-
-          <h1 className="mt-5 text-3xl font-semibold tracking-tight text-zinc-900">
-            Create your account
-          </h1>
-          <p className="mt-2 text-sm leading-6 text-zinc-600">
-            A minute now, and checkout, orders and your wishlist stay together.
-          </p>
+          <h1 className="mt-5 text-3xl font-semibold tracking-tight text-zinc-900">Create your account</h1>
+          <p className="mt-2 text-sm leading-6 text-zinc-600">A minute now, and checkout and orders stay together.</p>
         </div>
-
         <MuseAuthNavigation signup />
-        <p className="rd3-profile-note">Your name and phone number are added during profile setup before purchasing.</p>
         <form noValidate onSubmit={handleSubmit} className="mt-8 space-y-5">
-          {errors.form && (
-            <p
-              role="alert"
-              aria-live="assertive"
-              className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm leading-6 text-red-700"
-            >
-              {errors.form}
-            </p>
-          )}
-
+          {errors.form && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{errors.form}</p>}
           <fieldset disabled={isSubmitting} className="space-y-5">
             <legend className="sr-only">Customer registration details</legend>
-
+            <div className="rd31-registration-row">
+              <div>
+                <Label htmlFor="customer-register-full-name">Full name</Label>
+                <div className="relative"><UserRound aria-hidden="true" className="rd31-field-icon" />
+                  <Input id="customer-register-full-name" name="full_name" placeholder="Adaeze Okafor" autoComplete="name" maxLength={120} value={fullName}
+                    onChange={event => { setFullName(event.target.value); setErrors(current => ({ ...current, full_name: undefined, form: undefined })) }}
+                    aria-invalid={Boolean(errors.full_name)} aria-describedby={errors.full_name ? "register-name-error" : undefined} className={inputClassName} required />
+                </div>
+                {errors.full_name && <p id="register-name-error" className="rd31-error">{errors.full_name}</p>}
+              </div>
+              <div>
+                <Label htmlFor="customer-register-phone">Phone number</Label>
+                <p id="register-phone-hint" className="rd31-hint">For example 0803 123 4567, or use + and your country code.</p>
+                <div className="relative"><Phone aria-hidden="true" className="rd31-field-icon" />
+                  <Input id="customer-register-phone" name="phone" type="tel" inputMode="tel" placeholder="0803 123 4567" autoComplete="tel" maxLength={32} value={phone}
+                    onChange={event => { setPhone(event.target.value); setErrors(current => ({ ...current, phone: undefined, form: undefined })) }}
+                    aria-invalid={Boolean(errors.phone)} aria-describedby={`register-phone-hint${errors.phone ? " register-phone-error" : ""}`} className={inputClassName} required />
+                </div>
+                {errors.phone && <p id="register-phone-error" className="rd31-error">{errors.phone}</p>}
+              </div>
+            </div>
             <div>
               <Label htmlFor="customer-register-email">Email address</Label>
-              <div className="relative">
-                <Mail
-                  className="pointer-events-none absolute left-3 top-1/2 mt-1 size-4 -translate-y-1/2 text-zinc-400"
-                  aria-hidden="true"
-                />
-                <Input
-                  id="customer-register-email"
-                  name="email"
-                  type="email"
-                  placeholder="you@example.com"
-                  inputMode="email"
-                  autoComplete="email"
-                  maxLength={254}
-                  value={email}
-                  onChange={(event) => {
-                    setEmail(event.target.value)
-                    setErrors((current) => ({
-                      ...current,
-                      email: undefined,
-                      form: undefined,
-                    }))
-                  }}
-                  aria-invalid={Boolean(errors.email)}
-                  aria-describedby={
-                    errors.email ? "customer-register-email-error" : undefined
-                  }
-                  className={`${inputClassName} pl-10`}
-                  required
-                />
+              <div className="relative"><Mail aria-hidden="true" className="rd31-field-icon" />
+                <Input id="customer-register-email" name="email" type="email" inputMode="email" placeholder="you@example.com" autoComplete="email" maxLength={254} value={email}
+                  onChange={event => { setEmail(event.target.value); setErrors(current => ({ ...current, email: undefined, form: undefined })) }}
+                  aria-invalid={Boolean(errors.email)} aria-describedby={errors.email ? "register-email-error" : undefined} className={inputClassName} required />
               </div>
-              {errors.email && (
-                <p
-                  id="customer-register-email-error"
-                  className="mt-1.5 text-sm text-red-600"
-                >
-                  {errors.email}
-                </p>
-              )}
+              {errors.email && <p id="register-email-error" className="rd31-error">{errors.email}</p>}
             </div>
-
-            <div>
-              <Label htmlFor="customer-register-password">Password</Label>
-              <div className="relative">
-                <LockKeyhole
-                  className="pointer-events-none absolute left-3 top-1/2 mt-1 size-4 -translate-y-1/2 text-zinc-400"
-                  aria-hidden="true"
-                />
-                <MusePasswordInput
-                  id="customer-register-password"
-                  name="password"
-                  placeholder="At least 6 characters"
-                  type="password"
-                  autoComplete="new-password"
-                  minLength={minimumPasswordLength}
-                  value={password}
-                  onChange={(event) => {
-                    setPassword(event.target.value)
-                    setErrors((current) => ({
-                      ...current,
-                      password: undefined,
-                      confirmPassword: undefined,
-                      form: undefined,
-                    }))
-                  }}
-                  aria-invalid={Boolean(errors.password)}
-                  aria-describedby={
-                    errors.password ? "customer-register-password-error" : undefined
-                  }
-                  className={`${inputClassName} pl-10`}
-                  required
-                />
+            <div className="rd31-registration-row">
+              <div>
+                <Label htmlFor="customer-register-password">Create a password</Label>
+                <div className="relative"><LockKeyhole aria-hidden="true" className="rd31-field-icon" />
+                  <MusePasswordInput id="customer-register-password" name="password" placeholder="At least 8 characters" autoComplete="new-password" minLength={minimumPasswordLength} value={password}
+                    onChange={event => { setPassword(event.target.value); setErrors(current => ({ ...current, password: undefined, confirmPassword: undefined, form: undefined })) }}
+                    aria-invalid={Boolean(errors.password)} aria-describedby={`register-password-hint register-strength${errors.password ? " register-password-error" : ""}`} className={inputClassName} required />
+                </div>
+                <div className="strength" data-score={strength.score}>
+                  <span className="strength-bars" aria-hidden="true"><i /><i /><i /><i /></span>
+                  <b id="register-strength" role="status" aria-live="polite">{strength.label}</b>
+                </div>
+                <p id="register-password-hint" className="rd31-hint">Use at least 8 characters. A longer, unique password is best.</p>
+                {errors.password && <p id="register-password-error" className="rd31-error">{errors.password}</p>}
               </div>
-              {errors.password ? (
-                <p
-                  id="customer-register-password-error"
-                  className="mt-1.5 text-sm text-red-600"
-                >
-                  {errors.password}
-                </p>
-              ) : (
-                <p className="mt-1.5 text-xs text-zinc-500">
-                  Use at least {minimumPasswordLength} characters.
-                </p>
-              )}
-            </div>
-
-            <div>
-              <Label htmlFor="customer-register-confirm-password">
-                Confirm Password
-              </Label>
-              <div className="relative">
-                <LockKeyhole
-                  className="pointer-events-none absolute left-3 top-1/2 mt-1 size-4 -translate-y-1/2 text-zinc-400"
-                  aria-hidden="true"
-                />
-                <MusePasswordInput
-                  id="customer-register-confirm-password"
-                  name="confirmPassword"
-                  placeholder="Type it once more"
-                  type="password"
-                  autoComplete="new-password"
-                  minLength={minimumPasswordLength}
-                  value={confirmPassword}
-                  onChange={(event) => {
-                    setConfirmPassword(event.target.value)
-                    setErrors((current) => ({
-                      ...current,
-                      confirmPassword: undefined,
-                      form: undefined,
-                    }))
-                  }}
-                  aria-invalid={Boolean(errors.confirmPassword)}
-                  aria-describedby={
-                    errors.confirmPassword
-                      ? "customer-register-confirm-password-error"
-                      : undefined
-                  }
-                  className={`${inputClassName} pl-10`}
-                  required
-                />
+              <div>
+                <Label htmlFor="customer-register-confirm-password">Confirm password</Label>
+                <div className="relative"><LockKeyhole aria-hidden="true" className="rd31-field-icon" />
+                  <MusePasswordInput id="customer-register-confirm-password" name="confirmPassword" placeholder="Type it once more" autoComplete="new-password" minLength={minimumPasswordLength} value={confirmPassword}
+                    onChange={event => { setConfirmPassword(event.target.value); setErrors(current => ({ ...current, confirmPassword: undefined, form: undefined })) }}
+                    aria-invalid={Boolean(errors.confirmPassword)} aria-describedby={errors.confirmPassword ? "register-confirm-error" : undefined} className={inputClassName} required />
+                </div>
+                {errors.confirmPassword && <p id="register-confirm-error" className="rd31-error">{errors.confirmPassword}</p>}
               </div>
-              {errors.confirmPassword && (
-                <p
-                  id="customer-register-confirm-password-error"
-                  className="mt-1.5 text-sm text-red-600"
-                >
-                  {errors.confirmPassword}
-                </p>
-              )}
             </div>
           </fieldset>
-
-          <Button
-            type="submit"
-            disabled={isSubmitting}
-            className="h-12 w-full bg-amber-500 font-semibold text-zinc-900 hover:bg-amber-400"
-          >
-            {isSubmitting ? (
-              <>
-                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
-                Creating account...
-              </>
-            ) : (
-              <>Create my account <ArrowRight size={18} aria-hidden="true" /></>
-            )}
+          <Button type="submit" disabled={isSubmitting} className="h-12 w-full font-semibold">
+            {isSubmitting ? <><Loader2 className="size-4 animate-spin" aria-hidden="true" />Creating account...</>
+              : <>Create my account <ArrowRight size={18} aria-hidden="true" /></>}
           </Button>
         </form>
-
-        <p className="mt-6 text-center text-sm text-zinc-600">
-          Already have an account?{" "}
-          <Link
-            href="/account/login"
-            className="font-semibold text-amber-700 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2"
-          >
-            Sign in
-          </Link>
-        </p>
+        <p className="mt-6 text-center text-sm text-zinc-600">Already have an account? <Link href="/account/login" className="font-semibold hover:underline">Sign in</Link></p>
       </div>
     </MuseAuthShell>
   )
