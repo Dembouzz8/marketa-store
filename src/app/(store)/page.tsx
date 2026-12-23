@@ -62,7 +62,7 @@ export default async function Home() {
 
   return (
     <main className="muse-home">
-      <Hero products={products.map((product) => ({ product, vendorName: vendorById.get(product.vendor_id)?.name ?? "" }))} />
+      <Hero />
       <section className="muse-section muse-shop muse-wrap" id="shop">
         <SectionHeading title="What's in the market today" note="Mix items from different vendors in one basket and pay for them once." />
         <div className="muse-categories" aria-label="Browse by category">

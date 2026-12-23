@@ -4,19 +4,22 @@ import Link from "next/link"
 import { ArrowRight, CreditCard, ShieldCheck } from "lucide-react"
 import { useRef } from "react"
 
-import { ProductImage } from "@/components/product-image"
-import { cataloguePriceLabel } from "@/lib/public-pricing"
-import { getProductImage } from "@/lib/utils"
-import type { StorefrontProduct } from "@/types"
-
-type HeroProduct = { product: StorefrontProduct; vendorName: string }
-
 const sceneLayers = ["sky", "far", "lights", "mid", "fore"] as const
+const markets = [
+  ["Balogun", "Lagos Island"],
+  ["Alaba International", "Ojo"],
+  ["Computer Village", "Ikeja"],
+  ["Ariaria", "Aba"],
+  ["Wuse Market", "Abuja"],
+  ["Onitsha Main Market", "Anambra"],
+  ["Kantangua", "Kano"],
+  ["Oshodi", "Lagos"],
+  ["Dugbe", "Ibadan"],
+  ["Relief Market", "Owerri"],
+] as const
 
-export function Hero({ products }: { products: HeroProduct[] }) {
+export function Hero() {
   const sceneRef = useRef<HTMLDivElement>(null)
-  const main = products[0]
-  const floating = products.slice(1, 3)
 
   const moveScene = (event: React.PointerEvent<HTMLDivElement>) => {
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return
@@ -56,23 +59,18 @@ export function Hero({ products }: { products: HeroProduct[] }) {
             <li><CreditCard size={17} /> Secure Paystack checkout</li>
           </ul>
         </div>
-        {main && (
-          <div className="muse-hero-collage">
-            <Link href={`/products/${main.product.id}`} className="muse-hero-main">
-              <ProductImage src={getProductImage(main.product.images)} alt={main.product.name} fill sizes="(min-width: 920px) 430px, 1px" className="object-cover" />
-              <span className="muse-hero-tag"><small>{main.product.name}</small><b>{cataloguePriceLabel(main.product)}</b></span>
-            </Link>
-            {floating.map(({ product, vendorName }, index) => (
-              <Link key={product.id} href={`/products/${product.id}`} className={`muse-float-card muse-float-${index}`} aria-label={`View ${product.name}`}>
-                <span className="muse-float-image"><ProductImage src={getProductImage(product.images)} alt="" fill sizes="190px" className="object-cover" /></span>
-                <span className="muse-float-info"><b>{product.name}</b><small>{vendorName}</small><strong>{cataloguePriceLabel(product)}</strong></span>
-              </Link>
-            ))}
-            <div className="muse-hero-vendor-note"><span className="muse-vendor-monogram">M</span><span><b>Named vendors</b><small>Every seller is named on their listings. You always know who you are buying from.</small></span></div>
-          </div>
-        )}
       </div>
-      <div className="muse-market-marquee" aria-hidden="true"><span>Balogun · Alaba International · Computer Village · Ariaria · Wuse Market · Onitsha Main Market · Balogun · Alaba International · Computer Village · Ariaria · Wuse Market · Onitsha Main Market</span></div>
+      <div className="muse-market-marquee" aria-label="Nigerian markets and locations">
+        <div className="muse-market-track">
+          {[false, true].map((duplicate) => (
+            <div className="muse-market-group" aria-hidden={duplicate || undefined} key={String(duplicate)}>
+              {markets.map(([market, location]) => (
+                <span className="muse-market-item" key={market}>{market} <em>{location}</em></span>
+              ))}
+            </div>
+          ))}
+        </div>
+      </div>
     </section>
   )
 }

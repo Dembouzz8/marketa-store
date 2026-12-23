@@ -1,5 +1,10 @@
 ﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 620">
           <defs>
+            <style>
+              @keyframes tagBob{0%,100%{transform:translateY(0) rotate(-3deg)}50%{transform:translateY(-10px) rotate(3deg)}}
+              .tag-float{transform-box:fill-box;transform-origin:50% 50%;animation:tagBob 5s ease-in-out infinite}
+              @media(prefers-reduced-motion:reduce){.tag-float{animation:none}}
+            </style>
             <g id="crate">
               <rect width="176" height="108" rx="5" fill="#6b4226"/>
               <path d="M0 0 L176 108 M176 0 L0 108" stroke="#4e2f1a" stroke-width="9"/>
@@ -49,19 +54,19 @@
             <path d="M16 3 H88 a9 9 0 0 1 9 9 V36 a9 9 0 0 1 -9 9 H16 L1 24 Z" fill="rgba(0,0,0,.28)"/>
             <path d="M14 0 H86 a9 9 0 0 1 9 9 V33 a9 9 0 0 1 -9 9 H14 L0 21 Z" fill="#f2b705"/>
             <circle cx="15" cy="21" r="4.4" fill="#012a09"/>
-            <path d="M34 20h42m-36 8h30" fill="none" stroke="#012a09" stroke-width="3" stroke-linecap="round"/>
+            <text x="56" y="28" text-anchor="middle" font-family="Bricolage Grotesque,sans-serif" font-weight="800" font-size="17" fill="#012a09">₦8,500</text>
           </g></g>
           <g transform="translate(1008,268) rotate(4)"><g class="tag-float" style="animation-delay:-1.8s">
             <path d="M16 3 H96 a9 9 0 0 1 9 9 V36 a9 9 0 0 1 -9 9 H16 L1 24 Z" fill="rgba(0,0,0,.28)"/>
             <path d="M14 0 H94 a9 9 0 0 1 9 9 V33 a9 9 0 0 1 -9 9 H14 L0 21 Z" fill="#fff3d1"/>
             <circle cx="15" cy="21" r="4.4" fill="#012a09"/>
-            <path d="M36 20h48m-40 8h32" fill="none" stroke="#033e19" stroke-width="3" stroke-linecap="round"/>
+            <text x="60" y="28" text-anchor="middle" font-family="Bricolage Grotesque,sans-serif" font-weight="800" font-size="17" fill="#033e19">₦25,000</text>
           </g></g>
           <g transform="translate(668,408) rotate(-4) scale(.88)"><g class="tag-float" style="animation-delay:-3.1s">
             <path d="M16 3 H96 a9 9 0 0 1 9 9 V36 a9 9 0 0 1 -9 9 H16 L1 24 Z" fill="rgba(0,0,0,.28)"/>
             <path d="M14 0 H94 a9 9 0 0 1 9 9 V33 a9 9 0 0 1 -9 9 H14 L0 21 Z" fill="#f2b705"/>
             <circle cx="15" cy="21" r="4.4" fill="#012a09"/>
-            <path d="M36 20h48m-40 8h32" fill="none" stroke="#012a09" stroke-width="3" stroke-linecap="round"/>
+            <text x="60" y="28" text-anchor="middle" font-family="Bricolage Grotesque,sans-serif" font-weight="800" font-size="17" fill="#012a09">₦5,000</text>
           </g></g>
           <g fill="#ffd970">
             <circle class="mote" cx="380" cy="430" r="3"/><circle class="mote" cx="700" cy="380" r="2.4" style="animation-delay:-2s"/>
