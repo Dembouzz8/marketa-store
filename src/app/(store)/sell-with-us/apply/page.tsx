@@ -1,52 +1,14 @@
 import type { Metadata } from "next"
-import { ClipboardCheck, ShieldCheck, Store } from "lucide-react"
-
+import { MuseAuthShell } from "@/components/muse-auth-shell"
 import { ApplicationForm } from "./application-form"
 
-export const metadata: Metadata = {
-  title: "Apply to Sell | Marketa",
-  description:
-    "Introduce your business and apply to become a seller on the Marketa marketplace.",
-}
+export const metadata: Metadata = { title: "Apply to sell | Marketa", description: "Introduce your shop and apply to sell on Marketa." }
 
 export default function VendorApplicationPage() {
-  return (
-    <main className="bg-zinc-50">
-      <section className="relative isolate overflow-hidden bg-zinc-900 text-white">
-        <div className="absolute inset-0 -z-10 bg-[radial-gradient(circle_at_75%_25%,rgba(245,158,11,0.18),transparent_35%)]" />
-        <div className="mx-auto max-w-5xl px-4 py-12 sm:px-6 sm:py-16 lg:px-8">
-          <div className="grid gap-8 lg:grid-cols-[1fr_auto] lg:items-end">
-            <div className="max-w-3xl">
-              <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/20 bg-amber-500/10 px-4 py-2 text-sm font-medium text-amber-400">
-                <Store className="size-4" aria-hidden="true" />
-                Seller application
-              </div>
-              <h1 className="mt-5 text-4xl font-bold tracking-tight sm:text-5xl">
-                Apply to sell on Marketa
-              </h1>
-              <p className="mt-5 max-w-2xl text-base leading-7 text-zinc-300 sm:text-lg">
-                Tell us about your business and the products you plan to sell.
-                Your information will be used to review your seller application.
-              </p>
-            </div>
-
-            <div className="grid gap-3 text-sm text-zinc-300 sm:grid-cols-2 lg:grid-cols-1">
-              <div className="flex items-center gap-3">
-                <ClipboardCheck className="size-5 text-amber-400" aria-hidden="true" />
-                Complete all required fields
-              </div>
-              <div className="flex items-center gap-3">
-                <ShieldCheck className="size-5 text-emerald-400" aria-hidden="true" />
-                Submitted securely for review
-              </div>
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <section className="mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-14 lg:px-8 lg:py-16">
-        <ApplicationForm />
-      </section>
-    </main>
-  )
+  return <MuseAuthShell mode="apply">
+    <h1>Apply to sell</h1>
+    <p className="auth-lede">A few details about your shop and how to reach you. Commission and payout details are confirmed during onboarding, before you list.</p>
+    <div className="rd3-application"><ApplicationForm /></div>
+    <p className="auth-switch">Already selling with us? <a href="/vendor/login">Sign in</a></p>
+  </MuseAuthShell>
 }

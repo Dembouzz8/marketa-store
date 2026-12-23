@@ -1,10 +1,13 @@
 "use client"
 
+import { MuseAuthShell, MuseAuthNavigation } from "@/components/muse-auth-shell"
+
 import Link from "next/link"
-import { CheckCircle2, Loader2, LockKeyhole, Mail, UserPlus } from "lucide-react"
+import { ArrowRight, CheckCircle2, Loader2, LockKeyhole, Mail } from "lucide-react"
 import { useMemo, useState } from "react"
 
 import { Button } from "@/components/ui/button"
+import { MusePasswordInput } from "@/components/muse-password-input"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { createSupabaseBrowserClient } from "@/lib/supabase-browser"
@@ -92,11 +95,11 @@ export default function CustomerRegisterPage() {
 
   if (isAwaitingConfirmation) {
     return (
-      <main className="bg-zinc-50 px-4 py-12 sm:px-6 sm:py-16">
+      <MuseAuthShell mode="signup">
         <div
           role="status"
           aria-live="polite"
-          className="mx-auto w-full max-w-md rounded-2xl border border-emerald-200 bg-white p-6 text-center shadow-sm sm:p-8"
+          className="rd3-form"
         >
           <span className="mx-auto flex size-16 items-center justify-center rounded-full bg-emerald-100 text-emerald-600">
             <CheckCircle2 className="size-9" aria-hidden="true" />
@@ -123,26 +126,25 @@ export default function CustomerRegisterPage() {
             </Link>
           </div>
         </div>
-      </main>
+      </MuseAuthShell>
     )
   }
 
   return (
-    <main className="bg-zinc-50 px-4 py-12 sm:px-6 sm:py-16">
-      <div className="mx-auto w-full max-w-md rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm sm:p-8">
+    <MuseAuthShell mode="signup">
+      <div className="rd3-form">
         <div className="text-center">
-          <span className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-amber-100 text-amber-700">
-            <UserPlus className="size-7" aria-hidden="true" />
-          </span>
+
           <h1 className="mt-5 text-3xl font-semibold tracking-tight text-zinc-900">
-            Create Customer Account
+            Create your account
           </h1>
           <p className="mt-2 text-sm leading-6 text-zinc-600">
-            Create an account, then add your required name and phone number
-            before purchasing.
+            A minute now, and checkout, orders and your wishlist stay together.
           </p>
         </div>
 
+        <MuseAuthNavigation signup />
+        <p className="rd3-profile-note">Your name and phone number are added during profile setup before purchasing.</p>
         <form noValidate onSubmit={handleSubmit} className="mt-8 space-y-5">
           {errors.form && (
             <p
@@ -158,7 +160,7 @@ export default function CustomerRegisterPage() {
             <legend className="sr-only">Customer registration details</legend>
 
             <div>
-              <Label htmlFor="customer-register-email">Email</Label>
+              <Label htmlFor="customer-register-email">Email address</Label>
               <div className="relative">
                 <Mail
                   className="pointer-events-none absolute left-3 top-1/2 mt-1 size-4 -translate-y-1/2 text-zinc-400"
@@ -168,6 +170,7 @@ export default function CustomerRegisterPage() {
                   id="customer-register-email"
                   name="email"
                   type="email"
+                  placeholder="you@example.com"
                   inputMode="email"
                   autoComplete="email"
                   maxLength={254}
@@ -205,9 +208,10 @@ export default function CustomerRegisterPage() {
                   className="pointer-events-none absolute left-3 top-1/2 mt-1 size-4 -translate-y-1/2 text-zinc-400"
                   aria-hidden="true"
                 />
-                <Input
+                <MusePasswordInput
                   id="customer-register-password"
                   name="password"
+                  placeholder="At least 6 characters"
                   type="password"
                   autoComplete="new-password"
                   minLength={minimumPasswordLength}
@@ -252,9 +256,10 @@ export default function CustomerRegisterPage() {
                   className="pointer-events-none absolute left-3 top-1/2 mt-1 size-4 -translate-y-1/2 text-zinc-400"
                   aria-hidden="true"
                 />
-                <Input
+                <MusePasswordInput
                   id="customer-register-confirm-password"
                   name="confirmPassword"
+                  placeholder="Type it once more"
                   type="password"
                   autoComplete="new-password"
                   minLength={minimumPasswordLength}
@@ -299,7 +304,7 @@ export default function CustomerRegisterPage() {
                 Creating account...
               </>
             ) : (
-              "Create account"
+              <>Create my account <ArrowRight size={18} aria-hidden="true" /></>
             )}
           </Button>
         </form>
@@ -310,10 +315,10 @@ export default function CustomerRegisterPage() {
             href="/account/login"
             className="font-semibold text-amber-700 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2"
           >
-            Log in
+            Sign in
           </Link>
         </p>
       </div>
-    </main>
+    </MuseAuthShell>
   )
 }

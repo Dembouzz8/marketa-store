@@ -1,11 +1,14 @@
 "use client"
 
+import { MuseAuthShell, MuseAuthNavigation } from "@/components/muse-auth-shell"
+
 import Link from "next/link"
-import { Loader2, LockKeyhole, Mail, UserRound } from "lucide-react"
+import { ArrowRight, Loader2, LockKeyhole, Mail } from "lucide-react"
 import { Suspense, useMemo, useState } from "react"
 import { useSearchParams } from "next/navigation"
 
 import { Button } from "@/components/ui/button"
+import { MusePasswordInput } from "@/components/muse-password-input"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { createSupabaseBrowserClient } from "@/lib/supabase-browser"
@@ -83,21 +86,19 @@ function CustomerLoginForm() {
   }
 
   return (
-    <main className="bg-zinc-50 px-4 py-12 sm:px-6 sm:py-16">
-      <div className="mx-auto w-full max-w-md rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm sm:p-8">
+    <MuseAuthShell mode="signin">
+      <div className="rd3-form">
         <div className="text-center">
-          <span className="mx-auto flex size-14 items-center justify-center rounded-2xl bg-amber-100 text-amber-700">
-            <UserRound className="size-7" aria-hidden="true" />
-          </span>
+
           <h1 className="mt-5 text-3xl font-semibold tracking-tight text-zinc-900">
-            Customer Login
+            Sign in
           </h1>
           <p className="mt-2 text-sm leading-6 text-zinc-600">
             {isVendorOnboarding
               ? "Sign in with your Marketa account to continue to seller enrollment."
               : isCheckoutFlow
               ? "Sign in or create an account to continue to checkout."
-              : "Sign in to your Marketa customer account."}
+              : "Good to see you again. Your basket and wishlist are waiting."}
           </p>
         </div>
 
@@ -107,6 +108,7 @@ function CustomerLoginForm() {
           </p>
         )}
 
+        <MuseAuthNavigation showRegistration={!isVendorOnboarding} />
         <form noValidate onSubmit={handleSubmit} className="mt-8 space-y-5">
           {errors.form && (
             <p
@@ -122,7 +124,7 @@ function CustomerLoginForm() {
             <legend className="sr-only">Customer login details</legend>
 
             <div>
-              <Label htmlFor="customer-login-email">Email</Label>
+              <Label htmlFor="customer-login-email">Email address</Label>
               <div className="relative">
                 <Mail
                   className="pointer-events-none absolute left-3 top-1/2 mt-1 size-4 -translate-y-1/2 text-zinc-400"
@@ -132,6 +134,7 @@ function CustomerLoginForm() {
                   id="customer-login-email"
                   name="email"
                   type="email"
+                  placeholder="you@example.com"
                   inputMode="email"
                   autoComplete="email"
                   maxLength={254}
@@ -160,21 +163,17 @@ function CustomerLoginForm() {
             <div>
               <div className="flex items-center justify-between gap-4">
                 <Label htmlFor="customer-login-password">Password</Label>
-                <Link
-                  href="/account/password/forgot"
-                  className="text-sm font-semibold text-amber-700 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2"
-                >
-                  Forgot password?
-                </Link>
+
               </div>
               <div className="relative">
                 <LockKeyhole
                   className="pointer-events-none absolute left-3 top-1/2 mt-1 size-4 -translate-y-1/2 text-zinc-400"
                   aria-hidden="true"
                 />
-                <Input
+                <MusePasswordInput
                   id="customer-login-password"
                   name="password"
+                  placeholder="Your password"
                   type="password"
                   autoComplete="current-password"
                   value={password}
@@ -204,6 +203,12 @@ function CustomerLoginForm() {
               )}
             </div>
           </fieldset>
+          <div className="auth-row"><Link
+                  href="/account/password/forgot"
+                  className="text-sm font-semibold text-amber-700 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2"
+                >
+                  Forgot password?
+                </Link></div>
 
           <Button
             type="submit"
@@ -216,30 +221,30 @@ function CustomerLoginForm() {
                 Signing in...
               </>
             ) : (
-              "Sign in"
+              <>Sign in <ArrowRight size={18} aria-hidden="true" /></>
             )}
           </Button>
         </form>
 
         {!isVendorOnboarding && (
           <p className="mt-6 text-center text-sm text-zinc-600">
-            Don&apos;t have an account?{" "}
+            New to Marketa?{" "}
             <Link
               href="/account/register"
               className="font-semibold text-amber-700 underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2"
             >
-              Create one
+              Create an account
             </Link>
           </p>
         )}
       </div>
-    </main>
+    </MuseAuthShell>
   )
 }
 
 function CustomerLoginLoadingState() {
   return (
-    <main className="bg-zinc-50 px-4 py-12 sm:px-6 sm:py-16">
+    <MuseAuthShell mode="signin">
       <div
         role="status"
         className="mx-auto flex min-h-80 w-full max-w-md items-center justify-center rounded-2xl border border-zinc-200 bg-white p-6 text-sm text-zinc-600 shadow-sm sm:p-8"
@@ -247,6 +252,6 @@ function CustomerLoginLoadingState() {
         <Loader2 className="mr-2 size-4 animate-spin" aria-hidden="true" />
         Loading sign in...
       </div>
-    </main>
+    </MuseAuthShell>
   )
 }

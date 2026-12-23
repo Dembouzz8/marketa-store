@@ -1,9 +1,10 @@
+import { MuseAuthShell } from "@/components/muse-auth-shell"
 export const dynamic = "force-dynamic"
 
 export default function PasswordRecoveryConfirmPage() {
   return (
-    <main className="min-h-screen bg-zinc-50 px-4 py-16">
-      <div className="mx-auto max-w-lg rounded-xl border border-zinc-200 bg-white p-6 shadow-sm">
+    <MuseAuthShell mode="recovery">
+      <div className="rd3-form">
         <p className="text-sm font-semibold text-amber-700">Marketa account</p>
         <h1 className="mt-3 text-3xl font-semibold text-zinc-900">
           Continue to reset your Marketa password
@@ -21,6 +22,6 @@ export default function PasswordRecoveryConfirmPage() {
           </button>
         </form>
       </div>
-    </main>
+    </MuseAuthShell>
   )
 }

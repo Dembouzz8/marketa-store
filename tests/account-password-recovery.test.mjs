@@ -55,6 +55,7 @@ function load(file, mocks, env = {}) {
     Headers,
     process: { env },
     require(name) {
+      if (name === "@/components/muse-auth-shell") return { MuseAuthShell: props => jsx("main", props) }
       if (name in mocks) return mocks[name]
       throw new Error(`Unexpected import: ${name}`)
     },

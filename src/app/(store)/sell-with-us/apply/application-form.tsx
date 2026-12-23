@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { CheckCircle2, Loader2 } from "lucide-react"
+import { CheckCircle2, Loader2, Store, Tag, MapPin, UserRound, Mail, Phone } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
@@ -240,7 +240,7 @@ export function ApplicationForm() {
           <CheckCircle2 className="size-9" aria-hidden="true" />
         </span>
         <h2 className="mt-6 text-3xl font-semibold tracking-tight text-zinc-900">
-          Application submitted
+          Application received
         </h2>
         <p className="mx-auto mt-4 max-w-xl text-base leading-7 text-zinc-600">
           Your seller application has been received and will be reviewed.
@@ -300,10 +300,10 @@ export function ApplicationForm() {
         <fieldset disabled={isSubmitting} className="space-y-8">
           <legend className="sr-only">Seller application details</legend>
 
-          <div className="grid gap-5 sm:grid-cols-2">
-            <div>
+<div className="rd3-application-group"><h3>Your store</h3>
+<div className="grid gap-5 sm:grid-cols-2"><div>
               <Label htmlFor="business_name">Business Name</Label>
-              <Input
+              <div className="rd3-application-input"><Store size={19} aria-hidden="true" /><Input placeholder="Your store name"
                 id="business_name"
                 name="business_name"
                 autoComplete="organization"
@@ -316,70 +316,12 @@ export function ApplicationForm() {
                 aria-describedby={errors.business_name ? "business_name-error" : undefined}
                 className={`mt-2 ${inputClassName}`}
                 required
-              />
+               /></div>
               <FieldError field="business_name" message={errors.business_name} />
             </div>
-
-            <div>
-              <Label htmlFor="contact_name">Contact Name</Label>
-              <Input
-                id="contact_name"
-                name="contact_name"
-                autoComplete="name"
-                maxLength={fieldLimits.contact_name}
-                value={values.contact_name}
-                onChange={(event) =>
-                  updateTextField("contact_name", event.target.value)
-                }
-                aria-invalid={Boolean(errors.contact_name)}
-                aria-describedby={errors.contact_name ? "contact_name-error" : undefined}
-                className={`mt-2 ${inputClassName}`}
-                required
-              />
-              <FieldError field="contact_name" message={errors.contact_name} />
-            </div>
-
-            <div>
-              <Label htmlFor="email">Email Address</Label>
-              <Input
-                id="email"
-                name="email"
-                type="email"
-                inputMode="email"
-                autoComplete="email"
-                maxLength={fieldLimits.email}
-                value={values.email}
-                onChange={(event) => updateTextField("email", event.target.value)}
-                aria-invalid={Boolean(errors.email)}
-                aria-describedby={errors.email ? "email-error" : undefined}
-                className={`mt-2 ${inputClassName}`}
-                required
-              />
-              <FieldError field="email" message={errors.email} />
-            </div>
-
-            <div>
-              <Label htmlFor="phone">Phone Number</Label>
-              <Input
-                id="phone"
-                name="phone"
-                type="tel"
-                inputMode="tel"
-                autoComplete="tel"
-                maxLength={fieldLimits.phone}
-                value={values.phone}
-                onChange={(event) => updateTextField("phone", event.target.value)}
-                aria-invalid={Boolean(errors.phone)}
-                aria-describedby={errors.phone ? "phone-error" : undefined}
-                className={`mt-2 ${inputClassName}`}
-                required
-              />
-              <FieldError field="phone" message={errors.phone} />
-            </div>
-
-            <div>
+<div>
               <Label htmlFor="business_category">Business Category</Label>
-              <Input
+              <div className="rd3-application-input"><Tag size={19} aria-hidden="true" /><Input
                 id="business_category"
                 name="business_category"
                 maxLength={fieldLimits.business_category}
@@ -394,16 +336,15 @@ export function ApplicationForm() {
                 }
                 className={`mt-2 ${inputClassName}`}
                 required
-              />
+               /></div>
               <FieldError
                 field="business_category"
                 message={errors.business_category}
               />
             </div>
-
-            <div>
+<div>
               <Label htmlFor="location">Business Location</Label>
-              <Input
+              <div className="rd3-application-input"><MapPin size={19} aria-hidden="true" /><Input
                 id="location"
                 name="location"
                 autoComplete="address-level1"
@@ -415,15 +356,12 @@ export function ApplicationForm() {
                 aria-describedby={errors.location ? "location-error" : undefined}
                 className={`mt-2 ${inputClassName}`}
                 required
-              />
+               /></div>
               <FieldError field="location" message={errors.location} />
-            </div>
-          </div>
-
-          <div className="space-y-5 border-t border-zinc-200 pt-8">
-            <div>
+            </div></div>
+<div>
               <Label htmlFor="business_description">Business Description</Label>
-              <textarea
+              <textarea placeholder="For example, we sell quality Ankara fabrics and ready to wear pieces, cut and sewn in Lagos."
                 id="business_description"
                 name="business_description"
                 rows={5}
@@ -441,13 +379,13 @@ export function ApplicationForm() {
                 className={`mt-2 ${textareaClassName}`}
                 required
               />
-              <FieldError
+              <p className="char-count">{values.business_description.length} of {fieldLimits.business_description} characters</p>
+<FieldError
                 field="business_description"
                 message={errors.business_description}
               />
             </div>
-
-            <div>
+<div>
               <Label htmlFor="product_summary">Products You Plan to Sell</Label>
               <textarea
                 id="product_summary"
@@ -467,8 +405,63 @@ export function ApplicationForm() {
               />
               <FieldError field="product_summary" message={errors.product_summary} />
             </div>
-
-            <div>
+</div>
+<div className="rd3-application-group"><h3>About you</h3>
+<div className="grid gap-5 sm:grid-cols-2"><div>
+              <Label htmlFor="contact_name">Contact Name</Label>
+              <div className="rd3-application-input"><UserRound size={19} aria-hidden="true" /><Input placeholder="Your full name"
+                id="contact_name"
+                name="contact_name"
+                autoComplete="name"
+                maxLength={fieldLimits.contact_name}
+                value={values.contact_name}
+                onChange={(event) =>
+                  updateTextField("contact_name", event.target.value)
+                }
+                aria-invalid={Boolean(errors.contact_name)}
+                aria-describedby={errors.contact_name ? "contact_name-error" : undefined}
+                className={`mt-2 ${inputClassName}`}
+                required
+               /></div>
+              <FieldError field="contact_name" message={errors.contact_name} />
+            </div>
+<div>
+              <Label htmlFor="email">Email Address</Label>
+              <div className="rd3-application-input"><Mail size={19} aria-hidden="true" /><Input placeholder="you@example.com"
+                id="email"
+                name="email"
+                type="email"
+                inputMode="email"
+                autoComplete="email"
+                maxLength={fieldLimits.email}
+                value={values.email}
+                onChange={(event) => updateTextField("email", event.target.value)}
+                aria-invalid={Boolean(errors.email)}
+                aria-describedby={errors.email ? "email-error" : undefined}
+                className={`mt-2 ${inputClassName}`}
+                required
+               /></div>
+              <FieldError field="email" message={errors.email} />
+            </div>
+<div>
+              <Label htmlFor="phone">Phone Number</Label>
+              <div className="rd3-application-input"><Phone size={19} aria-hidden="true" /><Input placeholder="0803 123 4567"
+                id="phone"
+                name="phone"
+                type="tel"
+                inputMode="tel"
+                autoComplete="tel"
+                maxLength={fieldLimits.phone}
+                value={values.phone}
+                onChange={(event) => updateTextField("phone", event.target.value)}
+                aria-invalid={Boolean(errors.phone)}
+                aria-describedby={errors.phone ? "phone-error" : undefined}
+                className={`mt-2 ${inputClassName}`}
+                required
+               /></div>
+              <FieldError field="phone" message={errors.phone} />
+            </div></div>
+<div>
               <Label htmlFor="experience">
                 Selling Experience <span className="font-normal text-zinc-500">(optional)</span>
               </Label>
@@ -486,11 +479,9 @@ export function ApplicationForm() {
                 className={`mt-2 ${textareaClassName}`}
               />
               <FieldError field="experience" message={errors.experience} />
-            </div>
-          </div>
-
+            </div></div>
           <div className="border-t border-zinc-200 pt-8">
-            <div className="flex items-start gap-3 rounded-xl border border-zinc-200 bg-zinc-50 p-4">
+            <div className="rd3-terms flex items-start gap-3">
               <input
                 id="terms_accepted"
                 name="terms_accepted"
@@ -544,7 +535,7 @@ export function ApplicationForm() {
                 Submitting application...
               </>
             ) : (
-              "Submit application"
+              "Send my application"
             )}
           </Button>
         </div>

@@ -1,5 +1,5 @@
+import { MuseAuthShell } from "@/components/muse-auth-shell"
 import Link from "next/link"
-import { KeyRound } from "lucide-react"
 import { redirect } from "next/navigation"
 
 import { createSupabaseServerClient } from "@/lib/supabase-server"
@@ -11,8 +11,8 @@ const UUID_PATTERN =
 
 function RecoveryUnavailable() {
   return (
-    <main className="bg-zinc-50 px-4 py-12 sm:px-6 sm:py-16">
-      <section className="mx-auto w-full max-w-xl rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm sm:p-8">
+    <MuseAuthShell mode="recovery">
+      <section className="rd3-form">
         <h1 className="text-2xl font-semibold tracking-tight text-zinc-900">
           Password reset unavailable
         </h1>
@@ -27,7 +27,7 @@ function RecoveryUnavailable() {
           Request recovery instructions
         </Link>
       </section>
-    </main>
+    </MuseAuthShell>
   )
 }
 
@@ -58,11 +58,9 @@ export default async function ResetPasswordPage() {
   }
 
   return (
-    <main className="bg-zinc-50 px-4 py-12 sm:px-6 sm:py-16">
-      <section className="mx-auto w-full max-w-xl rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm sm:p-8">
-        <span className="flex size-14 items-center justify-center rounded-2xl bg-amber-100 text-amber-700">
-          <KeyRound className="size-7" aria-hidden="true" />
-        </span>
+    <MuseAuthShell mode="recovery">
+      <section className="rd3-form">
+
         <h1 className="mt-5 text-3xl font-semibold tracking-tight text-zinc-900">
           Reset your Marketa password
         </h1>
@@ -74,6 +72,6 @@ export default async function ResetPasswordPage() {
 
         <PasswordForm mode="recovery" />
       </section>
-    </main>
+    </MuseAuthShell>
   )
 }

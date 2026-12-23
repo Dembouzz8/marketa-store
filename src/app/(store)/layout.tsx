@@ -1,9 +1,11 @@
 import { CartSidebar } from "@/components/cart-sidebar"
 import { Footer } from "@/components/footer"
 import { Navbar } from "@/components/navbar"
+import { StorefrontChrome } from "@/components/storefront-chrome"
 import { isCustomerVariantCheckoutEnabled } from "@/lib/customer-variant-checkout-gate"
 import { Bricolage_Grotesque, Public_Sans } from "next/font/google"
 import "../muse.css"
+import "../muse-onboarding.css"
 
 const displayFont = Bricolage_Grotesque({ subsets: ["latin"], variable: "--font-muse-display" })
 const bodyFont = Public_Sans({ subsets: ["latin"], variable: "--font-muse-body" })
@@ -15,14 +17,14 @@ export default function StoreLayout({
 }) {
   return (
     <div className={`muse-storefront ${displayFont.variable} ${bodyFont.variable}`}>
-      <Navbar />
+      <StorefrontChrome navbar={<Navbar />} footer={<Footer />}>
       <CartSidebar
         variantCheckoutEnabled={isCustomerVariantCheckoutEnabled(
           process.env.CUSTOMER_VARIANT_CHECKOUT_ENABLED
         )}
       />
       {children}
-      <Footer />
+      </StorefrontChrome>
     </div>
   )
 }
