@@ -284,6 +284,9 @@ function componentHarness() {
   const shared = { react, "react/jsx-runtime": runtime,
     "lucide-react": { Minus: "minus-icon", Plus: "plus-icon" },
     "@/components/ui/button": { Button: "button" },
+    "@/components/product-purchase-presentation": {
+      ProductSubtotal: "product-subtotal", ProductPayNote: "pay-note", ProductStickyAction: "sticky-action",
+    },
     "@/lib/cart-model": cartModel,
     "@/lib/public-pricing": pricing,
     "@/lib/product-variant-selection": selection,
@@ -317,11 +320,11 @@ function componentHarness() {
   } }
 }
 const mainPrice = (tree) => content(nodes(tree, (node) => node.type === "p"
-  && String(node.props?.className ?? "").includes("text-3xl"))[0])
+  && String(node.props?.className ?? "").includes("rd-price"))[0]).split(" to ")[0]
 const optionButton = (tree, label) => nodes(tree, (node) => node.type === "button"
   && node.props?.["aria-pressed"] !== undefined && content(node).includes(label))[0]
 const cartButton = (tree) => nodes(tree, (node) => node.type === "button"
-  && content(node).includes("Cart"))[0]
+  && content(node).includes("Add to basket"))[0]
 
 test("mocked React memo cache respects hook position, Object.is and dependency length", () => {
   const react = hooks()
@@ -341,6 +344,8 @@ test("actual detail selector updates its one main unit price with reconciled sel
   const app = componentHarness()
   let tree = app.render(product, projection)
   assert.equal(mainPrice(tree), "From ₦1,000")
+  assert.equal(content(nodes(tree, node => node.type === "p" && node.props.className === "rd-price")[0]), "From ₦1,000 to ₦1,300")
+  assert.equal(nodes(tree, node => node.type === "product-subtotal")[0].props.unitKobo, null)
   assert.equal(content(tree).includes("DESCRIPTION"), true)
   optionButton(tree, "256 GB").props.onClick()
   tree = app.render(product, projection)
@@ -349,6 +354,7 @@ test("actual detail selector updates its one main unit price with reconciled sel
   optionButton(tree, "White").props.onClick()
   tree = app.render(product, projection)
   assert.equal(mainPrice(tree), "₦1,300")
+  assert.equal(nodes(tree, node => node.type === "product-subtotal")[0].props.unitKobo, 130000)
   assert.equal(cartButton(tree).props.disabled, false)
   cartButton(tree).props.onClick()
   assert.equal(app.added.length, 1)
@@ -501,6 +507,8 @@ test("ordinary detail keeps unit pricing, quantity, identity and invalid-price g
   nodes(tree, (node) => node.props?.["aria-label"] === "Increase quantity")[0].props.onClick()
   tree = app.render(product, null)
   assert.equal(mainPrice(tree), "₦1,000")
+  assert.equal(nodes(tree, node => node.type === "product-subtotal")[0].props.quantity, 2)
+  assert.equal(nodes(tree, node => node.type === "product-subtotal")[0].props.unitKobo, 100000)
   cartButton(tree).props.onClick()
   assert.equal(app.added[0].quantity, 2)
   assert.equal(app.added[0].cartLineId, `ordinary:${ids.product}`)
@@ -764,8 +772,20 @@ test("actual detail loader requests one priced projection and rejects inconsiste
 
 test("server page hands one main price area to the selection owner", () => {
   const page = read("src/app/(store)/products/[id]/page.tsx")
-  assert.match(page, /<ProductActions[\s\S]*<Separator \/>[\s\S]*description-heading[\s\S]*<\/ProductActions>/u)
+  assert.match(page, /<ProductActions[\s\S]*rd-product-description[\s\S]*<\/ProductActions>/u)
   assert.doesNotMatch(page, /formatNaira\(product\.price\)/u)
   assert.match(page, /<ProductGallery product=\{product\}/u)
-  assert.match(page, /<RecommendationSection title="Related Products"/u)
+  assert.match(page, /<RecommendationSection title="You may also like"/u)
+})
+
+test("display subtotal uses resolved kobo without rounding or a base-price fallback", () => {
+  const { ProductSubtotal } = load("src/components/product-purchase-presentation.tsx", {
+    "react/jsx-runtime": runtime,
+    "lucide-react": { LockKeyhole: "lock", ShoppingBasket: "basket" },
+    "@/lib/public-pricing": pricing,
+  })
+  assert.equal(content(ProductSubtotal({ unitKobo: 150005, quantity: 3 })), "Subtotal for 3 items₦4,500.15")
+  assert.equal(content(ProductSubtotal({ unitKobo: null, quantity: 1 })), "Subtotal for 1 itemChoose options first")
+  assert.equal(content(ProductSubtotal({ unitKobo: null, quantity: 1, pendingLabel: "Price unavailable" })), "Subtotal for 1 itemPrice unavailable")
+  assert.equal(content(ProductSubtotal({ unitKobo: Number.MAX_SAFE_INTEGER, quantity: 99 })), "Subtotal for 99 itemsChoose options first")
 })

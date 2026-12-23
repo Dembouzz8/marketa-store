@@ -1,9 +1,10 @@
 "use client"
 
-import { Minus, Plus } from "lucide-react"
+import { Minus, Plus, ShoppingBasket } from "lucide-react"
 import { useLayoutEffect, useMemo, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
+import { ProductPayNote, ProductStickyAction, ProductSubtotal } from "@/components/product-purchase-presentation"
 import { buildVariantCartItem } from "@/lib/cart-model"
 import {
   formatPublicKobo,
@@ -151,10 +152,10 @@ export function ProductVariantSelector({
   if (!validProjection) {
     return (
       <>
-      <p className="text-3xl font-bold text-amber-600 sm:text-4xl" aria-live="polite" aria-atomic="true">
+      {children}
+      <p className="rd-price" aria-live="polite" aria-atomic="true">
         Price unavailable
       </p>
-      {children}
       <section className="space-y-4" aria-labelledby="product-options-heading">
         <h2 id="product-options-heading" className="font-semibold text-zinc-900">
           Product options
@@ -174,11 +175,8 @@ export function ProductVariantSelector({
 
   return (
     <>
-    <p className="text-3xl font-bold text-amber-600 sm:text-4xl" aria-live="polite" aria-atomic="true">
-      {priceLabel}
-    </p>
     {children}
-    <section className="space-y-5" aria-label="Product options">
+    <section className="rd-variant-options space-y-5" aria-label="Product options">
       {validProjection.axes.map((axis) => {
         const selectable = getSelectableVariantValueIds(
           validProjection,
@@ -220,7 +218,7 @@ export function ProductVariantSelector({
                         ) })
                     }}
                     className={cn(
-                      "inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2",
+                      "rd-option inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-lg border px-4 py-2 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2",
                       isSelected
                         ? "border-zinc-900 bg-zinc-900 text-white"
                         : "border-zinc-300 bg-white text-zinc-800 hover:border-zinc-500",
@@ -251,11 +249,13 @@ export function ProductVariantSelector({
         )
       })}
 
+      <div className="rd-buy-card">
+      <div className="rd-buy-price"><span>Price, as listed by the seller</span><p className="rd-price" aria-live="polite" aria-atomic="true">{priceLabel}{price.kind === "ranged" && <> to {formatPublicKobo(price.maxKobo)}</>}</p></div>
       {cartEnabled ? (
-        <div className="space-y-3">
+        <div className="rd-buy-controls space-y-3">
           <div className="flex flex-wrap items-center gap-4">
             <span className="text-sm font-medium text-zinc-700">Quantity</span>
-            <div className="flex items-center rounded-lg border border-zinc-200">
+            <div className="rd-quantity flex items-center rounded-lg border border-zinc-200">
               <button
                 type="button"
                 aria-label="Decrease variant quantity"
@@ -291,9 +291,9 @@ export function ProductVariantSelector({
             type="button"
             onClick={handleAddToCart}
             disabled={!canUseCurrentCart}
-            className="h-auto w-full rounded-xl bg-zinc-900 py-4 text-lg font-semibold text-white hover:bg-zinc-700 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-400"
+            className="rd-add h-auto w-full rounded-xl py-4 text-lg font-semibold disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-400"
           >
-            Add Selection to Cart
+            <ShoppingBasket size={18} aria-hidden="true" />Add to basket
           </Button>
           {!checkoutEnabled && (
             <p className="text-xs leading-5 text-zinc-500">
@@ -309,7 +309,11 @@ export function ProductVariantSelector({
       ) : (
         <DisabledVariantPurchase />
       )}
+      <ProductSubtotal unitKobo={selectedVariant && price.kind === "fixed" ? price.minKobo : null} quantity={selectedQuantity} />
+      <ProductPayNote />
+      </div>
     </section>
+    <ProductStickyAction price={priceLabel} disabled={!canUseCurrentCart} onAdd={handleAddToCart} />
     </>
   )
 }

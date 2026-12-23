@@ -1,10 +1,11 @@
 "use client"
 
-import { Minus, Plus } from "lucide-react"
+import { Minus, Plus, ShoppingBasket } from "lucide-react"
 import { useLayoutEffect, useMemo, useRef, useState } from "react"
 
 import { Button } from "@/components/ui/button"
 import { ProductVariantSelector } from "@/components/product-variant-selector"
+import { ProductPayNote, ProductStickyAction, ProductSubtotal } from "@/components/product-purchase-presentation"
 import { toast } from "@/components/ui/use-toast"
 import { buildOrdinaryCartItem } from "@/lib/cart-model"
 import { cataloguePriceLabel, parseCataloguePrice } from "@/lib/public-pricing"
@@ -28,7 +29,7 @@ export function ProductActions({
   children: React.ReactNode
 }) {
   return (
-    <div className="mt-4 space-y-6">
+    <div className="rd-product-actions mt-4 space-y-6">
       {product.variant_mode !== "none" ? (
         <ProductVariantSelector
           key={product.id}
@@ -60,6 +61,7 @@ function OrdinaryProductActions({
   const isOutOfStock = product.stock <= 0
   const hasValidPrice = parseCataloguePrice(product).kind === "fixed"
   const isDisabled = isOutOfStock || !hasValidPrice
+  const publicPrice = parseCataloguePrice(product)
   const maximumQuantity = Math.min(product.stock, 99)
   const [quantityState, setQuantityState] = useState(() => ({ quantity: 1,
     stockLimit: maximumQuantity }))
@@ -108,14 +110,15 @@ function OrdinaryProductActions({
 
   return (
     <>
-      <p className="text-3xl font-bold text-amber-600 sm:text-4xl">
-        {cataloguePriceLabel(product)}
-      </p>
       {children}
-      <div className="space-y-5">
+      <div className="rd-buy-card">
+      <div className="rd-buy-price"><span>Price, as listed by the seller</span><p className="rd-price">
+        {cataloguePriceLabel(product)}
+      </p></div>
+      <div className="rd-buy-controls space-y-5">
         <div className="flex flex-wrap items-center gap-4">
           <span className="text-sm font-medium text-zinc-700">Quantity</span>
-          <div className="flex items-center rounded-lg border border-zinc-200">
+          <div className="rd-quantity flex items-center rounded-lg border border-zinc-200">
             <button
               type="button"
               onClick={() => {
@@ -154,11 +157,15 @@ function OrdinaryProductActions({
           type="button"
           onClick={handleAddToCart}
           disabled={isDisabled}
-          className="h-auto w-full rounded-xl bg-zinc-900 py-4 text-lg font-semibold text-white hover:bg-zinc-700 disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-400"
+          className="rd-add h-auto w-full rounded-xl py-4 text-lg font-semibold disabled:cursor-not-allowed disabled:bg-zinc-200 disabled:text-zinc-400"
         >
-          {isOutOfStock ? "Out of stock" : "Add to Cart"}
+          <ShoppingBasket size={18} aria-hidden="true" />{isOutOfStock ? "Out of stock" : "Add to basket"}
         </Button>
       </div>
+      <ProductSubtotal unitKobo={publicPrice.kind === "fixed" && !isOutOfStock ? publicPrice.minKobo : null} quantity={selectedQuantity} pendingLabel={isOutOfStock ? "Out of stock" : "Price unavailable"} />
+      <ProductPayNote />
+      </div>
+      <ProductStickyAction price={cataloguePriceLabel(product)} disabled={isDisabled} onAdd={handleAddToCart} />
     </>
   )
 }

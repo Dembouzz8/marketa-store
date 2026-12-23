@@ -24,7 +24,7 @@ export function CatalogueActiveFilters({ params, vendors }: { params: CatalogueP
 
   if (filters.length === 0) return null
   return (
-    <div className="flex flex-wrap items-center gap-2" aria-label="Active filters">
+    <div className="rd-active-chips flex flex-wrap items-center gap-2" aria-label="Active filters">
       <span className="text-xs font-semibold uppercase tracking-wide text-zinc-500">Active filters</span>
       {filters.map((filter) => (
         <Link key={filter.key} href={catalogueHref(params, { [filter.key]: filter.value, page: 1 })} className="inline-flex min-h-9 items-center gap-1 rounded-full bg-zinc-100 px-3 text-xs font-medium text-zinc-700 hover:bg-zinc-200">

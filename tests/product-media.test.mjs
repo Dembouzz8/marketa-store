@@ -43,33 +43,29 @@ function sanitizeGalleryImages(images) {
   ).slice(0, 6)
 }
 
-test("product detail contains the full image in a bounded responsive frame", () => {
+test("Muse product gallery uses a bounded crop with accessible zoom", () => {
   const mainFrame = between(
     productGallery,
-    '<div className="relative h-[clamp(20rem,75vw,40rem)]',
+    '<div className="rd-product-photo',
     "<StockBadge"
   )
 
-  assert.match(mainFrame, /lg:h-\[min\(70vh,40rem\)\]/)
   assert.match(mainFrame, /bg-zinc-100/)
-  assert.match(mainFrame, /className="object-contain"/)
+  assert.match(mainFrame, /className="object-cover"/)
   assert.doesNotMatch(mainFrame, /aspect-square/)
-  assert.doesNotMatch(mainFrame, /className="object-cover"/)
-  assert.match(
-    productDetailLoading,
-    /h-\[clamp\(20rem,75vw,40rem\)\][^"\n]*lg:h-\[min\(70vh,40rem\)\]/
-  )
+  assert.match(mainFrame, /aria-label=\{zoomed \? "Zoom out product image" : "Zoom in product image"\}/)
+  assert.match(mainFrame, /scale\(1\.8\)/)
 })
 
-test("catalogue cards retain their square cropped primary-image contract", () => {
+test("catalogue cards retain their approved cropped primary-image contract", () => {
   const cardImage = between(
     productCard,
-    '<div className="relative aspect-square',
+    '<div className="muse-product-photo relative aspect-[1/.94]',
     "{product.category"
   )
   assert.match(cardImage, /src=\{getProductImage\(product\.images\)\}/)
   assert.match(cardImage, /fill/)
-  assert.match(cardImage, /className="object-cover"/)
+  assert.match(cardImage, /className="object-cover/)
 })
 
 test("vendor selection appends within six slots and rejects a seventh before upload", () => {
@@ -144,13 +140,13 @@ test("gallery sanitizes to six ordered images and exposes accessible navigation"
     /new Set\(\(images \?\? \[\]\)\.map\(\(image\) => image\.trim\(\)\)\.filter\(Boolean\)\)/
   )
   assert.match(productGallery, /\.slice\(0, 6\)/)
-  assert.match(productGallery, /onClick=\{showPreviousImage\}/)
-  assert.match(productGallery, /onClick=\{showNextImage\}/)
+  assert.match(productGallery, /setZoomed\(false\); showPreviousImage\(\)/)
+  assert.match(productGallery, /setZoomed\(false\); showNextImage\(\)/)
   assert.match(productGallery, /aria-label="View previous product image"/)
   assert.match(productGallery, /aria-label="View next product image"/)
   assert.match(
     productGallery,
-    /onClick=\{\(\) => setSelectedIndex\(index\)\}/
+    /setZoomed\(false\); setSelectedIndex\(index\)/
   )
   assert.match(
     productGallery,
@@ -191,7 +187,7 @@ test("gallery resets selection and broken-image state through a product-keyed re
 test("single and empty galleries retain their minimal controls and fallback", () => {
   assert.equal(
     (productGallery.match(/images\.length > 1 &&/g) ?? []).length,
-    2
+    1
   )
   assert.match(
     productGallery,

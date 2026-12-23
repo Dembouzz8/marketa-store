@@ -72,7 +72,7 @@ test("redundant standalone back links are removed while useful navigation remain
   }
   const detail = read("src/app/(store)/products/[id]/page.tsx")
   assert.match(detail, /aria-label="Breadcrumb"/)
-  assert.match(detail, /pt-4 pb-8 sm:pt-6 sm:pb-12 lg:pt-8 lg:pb-16/)
+  assert.match(detail, /muse-rd2 rd-product-page/)
   const vendorSidebar = read("src/components/vendor/sidebar.tsx")
   assert.match(vendorSidebar, /href: "\/vendor\/products"/)
   assert.match(vendorSidebar, /href: "\/vendor\/orders"/)
