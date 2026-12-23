@@ -1,0 +1,30 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 300">
+          <defs>
+            <radialGradient id="bulbGlow"><stop offset="0%" stop-color="#ffd970" stop-opacity=".85"/><stop offset="45%" stop-color="#f2b705" stop-opacity=".26"/><stop offset="100%" stop-color="#f2b705" stop-opacity="0"/></radialGradient>
+            <g id="bulb">
+              <line x1="0" y1="-13" x2="0" y2="-4" stroke="#0a2e16" stroke-width="2.6"/>
+              <circle r="18" fill="url(#bulbGlow)"/><circle r="4.7" fill="#ffe3a1"/><circle cx="-1.5" cy="-1.5" r="1.5" fill="#fff8e1"/>
+            </g>
+          </defs>
+          <path d="M-20 18 Q360 152 720 30 Q1080 152 1460 18" fill="none" stroke="#0a2e16" stroke-width="3"/>
+          <g>
+            <use href="#bulb" class="bulb-use" transform="translate(56,56)"/>
+            <use href="#bulb" class="bulb-use" transform="translate(131,74)" style="animation-delay:-.7s"/>
+            <use href="#bulb" class="bulb-use" transform="translate(206,88)" style="animation-delay:-1.9s"/>
+            <use href="#bulb" class="bulb-use" transform="translate(281,96)" style="animation-delay:-.3s"/>
+            <use href="#bulb" class="bulb-use" transform="translate(355,100)" style="animation-delay:-2.4s"/>
+            <use href="#bulb" class="bulb-use" transform="translate(429,98)" style="animation-delay:-1.2s"/>
+            <use href="#bulb" class="bulb-use" transform="translate(502,92)" style="animation-delay:-3s"/>
+            <use href="#bulb" class="bulb-use" transform="translate(575,80)" style="animation-delay:-.9s"/>
+            <use href="#bulb" class="bulb-use" transform="translate(648,64)" style="animation-delay:-2.1s"/>
+            <use href="#bulb" class="bulb-use" transform="translate(792,64)" style="animation-delay:-1.5s"/>
+            <use href="#bulb" class="bulb-use" transform="translate(865,80)" style="animation-delay:-.5s"/>
+            <use href="#bulb" class="bulb-use" transform="translate(938,92)" style="animation-delay:-2.8s"/>
+            <use href="#bulb" class="bulb-use" transform="translate(1011,98)" style="animation-delay:-1s"/>
+            <use href="#bulb" class="bulb-use" transform="translate(1085,100)" style="animation-delay:-3.3s"/>
+            <use href="#bulb" class="bulb-use" transform="translate(1159,96)" style="animation-delay:-.2s"/>
+            <use href="#bulb" class="bulb-use" transform="translate(1234,88)" style="animation-delay:-1.8s"/>
+            <use href="#bulb" class="bulb-use" transform="translate(1309,74)" style="animation-delay:-2.6s"/>
+            <use href="#bulb" class="bulb-use" transform="translate(1384,56)" style="animation-delay:-1.3s"/>
+          </g>
+        </svg>

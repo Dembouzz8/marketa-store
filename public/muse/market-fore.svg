@@ -1,0 +1,71 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 620">
+          <defs>
+            <g id="crate">
+              <rect width="176" height="108" rx="5" fill="#6b4226"/>
+              <path d="M0 0 L176 108 M176 0 L0 108" stroke="#4e2f1a" stroke-width="9"/>
+              <rect width="176" height="108" rx="5" fill="none" stroke="#4e2f1a" stroke-width="8"/>
+            </g>
+          </defs>
+          <g transform="translate(-16,626)"><g class="leaf-sway">
+            <path d="M0 0 C26 -130 92 -226 202 -282 C128 -152 72 -66 0 0Z" fill="#06502a"/>
+            <path d="M0 0 C-6 -110 22 -206 92 -282 C66 -156 38 -70 0 0Z" fill="#07401f"/>
+            <path d="M8 -8 C60 -110 124 -196 196 -272" fill="none" stroke="#0e6b3a" stroke-width="4"/>
+          </g></g>
+          <g transform="translate(1456,626) scale(-1,1)"><g class="leaf-sway" style="animation-delay:-3s">
+            <path d="M0 0 C26 -130 92 -226 202 -282 C128 -152 72 -66 0 0Z" fill="#06502a"/>
+            <path d="M0 0 C-6 -110 22 -206 92 -282 C66 -156 38 -70 0 0Z" fill="#07401f"/>
+            <path d="M8 -8 C60 -110 124 -196 196 -272" fill="none" stroke="#0e6b3a" stroke-width="4"/>
+          </g></g>
+          <g transform="translate(16,408) rotate(-3) scale(.86)">
+            <circle cx="34" cy="-4" r="21" fill="#e8862a"/><circle cx="76" cy="-12" r="23" fill="#f09a3e"/>
+            <circle cx="120" cy="-6" r="21" fill="#e8862a"/><circle cx="152" cy="0" r="18" fill="#f09a3e"/>
+            <use href="#crate"/>
+          </g>
+          <use href="#crate" transform="translate(-34,508)"/>
+          <g transform="translate(1276,414) rotate(3) scale(.88)">
+            <circle cx="34" cy="-4" r="20" fill="#c93a17"/><circle cx="76" cy="-12" r="22" fill="#e0532f"/>
+            <circle cx="120" cy="-6" r="20" fill="#1d8a4c"/><circle cx="152" cy="0" r="17" fill="#c93a17"/>
+            <use href="#crate"/>
+          </g>
+          <use href="#crate" transform="translate(1306,512)"/>
+          <g transform="translate(1218,392) rotate(14)">
+            <rect width="34" height="150" rx="8" fill="#c93a17"/><rect y="34" width="34" height="12" fill="#f2b705"/><rect y="82" width="34" height="12" fill="#fff3d1"/>
+          </g>
+          <g transform="translate(1256,398) rotate(20)">
+            <rect width="34" height="144" rx="8" fill="#2a7fa3"/><rect y="30" width="34" height="12" fill="#fff3d1"/><rect y="78" width="34" height="12" fill="#f2b705"/>
+          </g>
+          <g transform="translate(512,476) scale(.96)"><g class="basket-bob">
+            <path d="M18 58 Q78 -38 138 58" fill="none" stroke="#8a5a33" stroke-width="10" stroke-linecap="round"/>
+            <circle cx="42" cy="44" r="17" fill="#e8862a"/><circle cx="78" cy="36" r="19" fill="#c93a17"/>
+            <circle cx="114" cy="44" r="17" fill="#f2b705"/><path d="M78 20 q10 -16 26 -14 q-6 16 -26 14Z" fill="#1d8a4c"/>
+            <path d="M0 58 H156 L136 142 a12 12 0 0 1 -12 9 H32 a12 12 0 0 1 -12 -9 Z" fill="#a06a35"/>
+            <g stroke="rgba(0,0,0,.22)" stroke-width="4">
+              <path d="M6 84 H150 M12 110 H144 M18 134 H138"/>
+              <path d="M38 60 L44 148 M78 60 V150 M118 60 L112 148"/>
+            </g>
+            <rect x="-5" y="50" width="166" height="17" rx="8.5" fill="#7c4f24"/>
+          </g></g>
+          <g transform="translate(368,484) rotate(-5) scale(.9)"><g class="tag-float">
+            <path d="M16 3 H88 a9 9 0 0 1 9 9 V36 a9 9 0 0 1 -9 9 H16 L1 24 Z" fill="rgba(0,0,0,.28)"/>
+            <path d="M14 0 H86 a9 9 0 0 1 9 9 V33 a9 9 0 0 1 -9 9 H14 L0 21 Z" fill="#f2b705"/>
+            <circle cx="15" cy="21" r="4.4" fill="#012a09"/>
+            <path d="M34 20h42m-36 8h30" fill="none" stroke="#012a09" stroke-width="3" stroke-linecap="round"/>
+          </g></g>
+          <g transform="translate(1008,268) rotate(4)"><g class="tag-float" style="animation-delay:-1.8s">
+            <path d="M16 3 H96 a9 9 0 0 1 9 9 V36 a9 9 0 0 1 -9 9 H16 L1 24 Z" fill="rgba(0,0,0,.28)"/>
+            <path d="M14 0 H94 a9 9 0 0 1 9 9 V33 a9 9 0 0 1 -9 9 H14 L0 21 Z" fill="#fff3d1"/>
+            <circle cx="15" cy="21" r="4.4" fill="#012a09"/>
+            <path d="M36 20h48m-40 8h32" fill="none" stroke="#033e19" stroke-width="3" stroke-linecap="round"/>
+          </g></g>
+          <g transform="translate(668,408) rotate(-4) scale(.88)"><g class="tag-float" style="animation-delay:-3.1s">
+            <path d="M16 3 H96 a9 9 0 0 1 9 9 V36 a9 9 0 0 1 -9 9 H16 L1 24 Z" fill="rgba(0,0,0,.28)"/>
+            <path d="M14 0 H94 a9 9 0 0 1 9 9 V33 a9 9 0 0 1 -9 9 H14 L0 21 Z" fill="#f2b705"/>
+            <circle cx="15" cy="21" r="4.4" fill="#012a09"/>
+            <path d="M36 20h48m-40 8h32" fill="none" stroke="#012a09" stroke-width="3" stroke-linecap="round"/>
+          </g></g>
+          <g fill="#ffd970">
+            <circle class="mote" cx="380" cy="430" r="3"/><circle class="mote" cx="700" cy="380" r="2.4" style="animation-delay:-2s"/>
+            <circle class="mote" cx="960" cy="440" r="3" style="animation-delay:-4s"/><circle class="mote" cx="1180" cy="360" r="2.4" style="animation-delay:-1s"/>
+            <circle class="mote" cx="240" cy="360" r="2.2" style="animation-delay:-5s"/><circle class="mote" cx="860" cy="300" r="2.2" style="animation-delay:-3s"/>
+          </g>
+        </svg>

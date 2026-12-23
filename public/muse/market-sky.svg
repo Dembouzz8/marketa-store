@@ -1,0 +1,18 @@
+﻿<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 900" preserveAspectRatio="xMidYMid slice">
+          <defs>
+            <radialGradient id="moonGlow"><stop offset="0%" stop-color="#ffe9b0" stop-opacity=".5"/><stop offset="100%" stop-color="#ffe9b0" stop-opacity="0"/></radialGradient>
+          </defs>
+          <g fill="#e8f3ea">
+            <circle class="star" cx="120" cy="90" r="2.2"/><circle class="star" cx="260" cy="150" r="1.6" style="animation-delay:-1.1s"/>
+            <circle class="star" cx="410" cy="70" r="2" style="animation-delay:-2s"/><circle class="star" cx="560" cy="130" r="1.5" style="animation-delay:-.6s"/>
+            <circle class="star" cx="690" cy="80" r="2.3" style="animation-delay:-1.7s"/><circle class="star" cx="820" cy="150" r="1.6" style="animation-delay:-2.6s"/>
+            <circle class="star" cx="950" cy="70" r="2" style="animation-delay:-.3s"/><circle class="star" cx="1080" cy="120" r="1.5" style="animation-delay:-1.4s"/>
+            <circle class="star" cx="1330" cy="80" r="2.1" style="animation-delay:-2.2s"/><circle class="star" cx="70" cy="220" r="1.5" style="animation-delay:-.9s"/>
+            <circle class="star" cx="640" cy="210" r="1.4" style="animation-delay:-1.9s"/><circle class="star" cx="1170" cy="230" r="1.6" style="animation-delay:-.5s"/>
+          </g>
+          <circle class="moon-halo" cx="1404" cy="214" r="104" fill="url(#moonGlow)"/>
+          <circle cx="1404" cy="214" r="44" fill="#ffe9b0"/>
+          <circle cx="1388" cy="200" r="8" fill="#f2d98c"/><circle cx="1420" cy="228" r="6" fill="#f2d98c"/><circle cx="1408" cy="190" r="4" fill="#f2d98c"/>
+          <g transform="translate(300,158)"><g class="bird"><path d="M0 7 Q8 0 16 7 Q24 0 32 7" fill="none" stroke="#bcd4c2" stroke-width="2.4" stroke-linecap="round" opacity=".55"/></g></g>
+          <g transform="translate(452,108) scale(.62)"><g class="bird" style="animation-delay:-13s"><path d="M0 7 Q8 0 16 7 Q24 0 32 7" fill="none" stroke="#bcd4c2" stroke-width="2.6" stroke-linecap="round" opacity=".45"/></g></g>
+        </svg>

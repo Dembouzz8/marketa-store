@@ -2,6 +2,7 @@
 
 import { motion } from "framer-motion"
 import Link from "next/link"
+import { MapPin, Plus } from "lucide-react"
 import { useLayoutEffect, useMemo, useRef } from "react"
 
 import { ProductImage } from "@/components/product-image"
@@ -21,6 +22,7 @@ interface ProductCardProps {
   product: StorefrontProduct
   index: number
   vendorName?: string
+  vendorLocation?: string
 }
 
 function getStockBadge(availableStock: number) {
@@ -32,7 +34,7 @@ function getStockBadge(availableStock: number) {
   }
 }
 
-export function ProductCard({ product, index, vendorName }: ProductCardProps) {
+export function ProductCard({ product, index, vendorName, vendorLocation }: ProductCardProps) {
   const availableStock = getStorefrontAvailableStock(product)
   const stockBadge = getStockBadge(availableStock)
   const isOutOfStock = availableStock <= 0
@@ -47,22 +49,22 @@ export function ProductCard({ product, index, vendorName }: ProductCardProps) {
         boxShadow:
           "0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)",
       }}
-      className="overflow-hidden rounded-xl border border-zinc-100 bg-white shadow-sm transition-shadow"
+      className="muse-product-card flex h-full min-w-0 flex-col overflow-hidden rounded-[20px] border border-[#eaedea] bg-white p-2.5 transition-shadow"
     >
       <Link
         href={`/products/${product.id}`}
-        className="block focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-amber-500"
+        className="block focus-visible:outline-none"
       >
-        <div className="relative aspect-square overflow-hidden">
+        <div className="muse-product-photo relative aspect-[1/.94] overflow-hidden rounded-[14px] bg-[#f6f7f4]">
           <ProductImage
             src={getProductImage(product.images)}
             alt={product.name}
             fill
             sizes="(min-width: 1024px) 25vw, (min-width: 768px) 33vw, 50vw"
-            className="object-cover"
+            className="object-cover transition-transform duration-500 group-hover:scale-105"
           />
           {product.category && (
-            <span className="absolute left-3 top-3 rounded-full bg-zinc-800/80 px-2.5 py-1 text-xs text-white">
+            <span className="absolute left-3 top-3 rounded-full bg-white/95 px-2.5 py-1 text-xs font-semibold text-[#033e19]">
               {product.category}
             </span>
           )}
@@ -78,30 +80,27 @@ export function ProductCard({ product, index, vendorName }: ProductCardProps) {
             <div aria-hidden="true" className="pointer-events-none absolute inset-0 bg-zinc-900/50" />
           )}
         </div>
-        <div className="px-4 pt-4">
-          <h3 className="line-clamp-1 text-base font-semibold text-zinc-900">
+        <div className="px-1 pt-3">
+          {vendorName && <p className="flex min-w-0 items-center gap-1 text-xs font-semibold text-[#1c231e]">
+            <span className="truncate">{vendorName}</span>
+            {vendorLocation && <span className="ml-auto flex shrink-0 items-center gap-0.5 font-normal text-[#5f6a63]"><MapPin size={12} />{vendorLocation}</span>}
+          </p>}
+          <h3 className="mt-2 line-clamp-2 min-h-[2.5em] text-base font-semibold leading-tight text-[#1c231e]">
             {product.name}
           </h3>
-          {vendorName && (
-            <p className="mt-1 line-clamp-1 text-xs font-medium text-zinc-600">
-              Sold by {vendorName}
-            </p>
-          )}
-          <p className="mt-0.5 line-clamp-1 text-xs text-zinc-500">
+          <p className="mt-1 line-clamp-2 min-h-[2.5em] text-xs leading-5 text-[#5f6a63]">
             {product.description ?? "Product description not provided"}
-          </p>
-          <p className="mt-2 text-lg font-bold text-amber-600">
-            {cataloguePriceLabel(product)}
           </p>
         </div>
       </Link>
-      <div className="p-4 pt-0">
+      <div className="mt-auto flex items-center justify-between gap-2 px-1 pt-3 pb-1">
+        <p className="min-w-0 font-[family-name:var(--font-muse-display)] text-lg font-extrabold leading-tight text-[#1c231e]">{cataloguePriceLabel(product)}</p>
         {product.variant_mode === "none" ? (
           <OrdinaryProductCardAction product={product} />
         ) : (
           <Link
             href={`/products/${product.id}`}
-            className="mt-3 inline-flex min-h-10 w-full items-center justify-center rounded-lg bg-zinc-900 px-4 text-sm font-medium text-white transition-colors hover:bg-zinc-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2"
+            className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-full bg-[#e9f3ec] px-3 text-xs font-semibold text-[#033e19] transition-colors hover:bg-[#0e6b3a] hover:text-white"
           >
             Select Options
           </Link>
@@ -165,13 +164,13 @@ function OrdinaryProductCardAction({
       }}
       disabled={isDisabled}
       className={cn(
-        "mt-3 w-full rounded-lg",
+        "h-10 min-w-10 shrink-0 rounded-full bg-[#e9f3ec] px-3 text-sm font-semibold text-[#033e19] hover:bg-[#0e6b3a] hover:text-white",
         isDisabled
           ? "cursor-not-allowed bg-zinc-200 text-zinc-400"
-          : "bg-zinc-900 text-white hover:bg-zinc-700"
+          : ""
       )}
     >
-      Add to Cart
+      <Plus size={15} aria-hidden="true" /><span className="hidden min-[460px]:inline">Add to basket</span>
     </Button>
   )
 }
