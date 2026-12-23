@@ -93,14 +93,14 @@ export function ProductCard({ product, index, vendorName, vendorLocation }: Prod
           </p>
         </div>
       </Link>
-      <div className="mt-auto flex items-center justify-between gap-2 px-1 pt-3 pb-1">
+      <div className="mt-auto flex items-center justify-between gap-2 px-1 pt-3 pb-1 max-[460px]:flex-wrap">
         <p className="min-w-0 font-[family-name:var(--font-muse-display)] text-lg font-extrabold leading-tight text-[#1c231e]">{cataloguePriceLabel(product)}</p>
         {product.variant_mode === "none" ? (
           <OrdinaryProductCardAction product={product} />
         ) : (
           <Link
             href={`/products/${product.id}`}
-            className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-full bg-[#e9f3ec] px-3 text-xs font-semibold text-[#033e19] transition-colors hover:bg-[#0e6b3a] hover:text-white"
+            className="inline-flex min-h-10 shrink-0 items-center justify-center rounded-full bg-[#e9f3ec] px-3 text-xs font-semibold text-[#033e19] transition-colors hover:bg-[#0e6b3a] hover:text-white max-[460px]:w-full"
           >
             Select Options
           </Link>
@@ -164,13 +164,14 @@ function OrdinaryProductCardAction({
       }}
       disabled={isDisabled}
       className={cn(
-        "h-10 min-w-10 shrink-0 rounded-full bg-[#e9f3ec] px-3 text-sm font-semibold text-[#033e19] hover:bg-[#0e6b3a] hover:text-white",
+        "h-[42px] min-w-[42px] shrink-0 gap-[7px] rounded-full border-[1.5px] border-transparent bg-[#e9f3ec] px-[17px] text-sm font-semibold text-[#033e19] transition-all duration-200 hover:-translate-y-0.5 hover:bg-[#0e6b3a] hover:text-white active:scale-95 max-[460px]:w-[42px] max-[460px]:px-0",
         isDisabled
           ? "cursor-not-allowed bg-zinc-200 text-zinc-400"
           : ""
       )}
+      aria-label={`Add ${product.name} to basket`}
     >
-      <Plus size={15} aria-hidden="true" /><span className="hidden min-[460px]:inline">Add to basket</span>
+      <Plus size={15} aria-hidden="true" /><span className="hidden min-[461px]:inline">Add</span>
     </Button>
   )
 }

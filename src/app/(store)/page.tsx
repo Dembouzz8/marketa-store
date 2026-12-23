@@ -2,10 +2,12 @@ import Link from "next/link"
 import { ArrowRight, BadgeCheck, CreditCard, Laptop, ShieldCheck, Shirt, Smartphone, Store, Home as HomeIcon, Sparkles, UtensilsCrossed, ShoppingBag } from "lucide-react"
 
 import { Hero } from "@/components/hero"
+import { HomepageSort } from "@/components/homepage-sort"
 import { MuseAwning } from "@/components/muse-awning"
 import { ProductCard } from "@/components/product-card"
 import { ProductImage } from "@/components/product-image"
-import { getActiveVendors, PUBLIC_STOREFRONT_PRODUCT_FIELDS } from "@/lib/catalogue"
+import { getActiveVendors, getCatalogue, parseCatalogueParams, type CatalogueParams, type RawCatalogueParams } from "@/lib/catalogue"
+import { homepageShopHref } from "@/lib/homepage-discovery"
 import { cataloguePriceLabel, formatPublicKobo, parseCataloguePrice } from "@/lib/public-pricing"
 import { categoryMatchesSlug, STORE_CATEGORIES } from "@/lib/storefront"
 import { supabase } from "@/lib/supabase"
@@ -20,17 +22,23 @@ const categoryIcons: Record<string, React.ComponentType<{ size?: number }>> = {
   "beauty-and-personal-care": Sparkles, "food-and-groceries": UtensilsCrossed,
 }
 
-async function getHomepageData() {
+async function getHomepageData(selection: CatalogueParams) {
   const vendors = await getActiveVendors()
-  if (vendors.length === 0) return { products: [] as StorefrontProduct[], vendors, categoryCounts: new Map<string, number>() }
+  if (vendors.length === 0) return {
+    products: [] as StorefrontProduct[], discoveryProducts: [] as StorefrontProduct[],
+    discoveryTotal: 0, vendors, categoryCounts: new Map<string, number>(),
+  }
   const ids = vendors.map((vendor) => vendor.id)
-  const [productsResult, categoriesResult] = await Promise.all([
-    supabase.from("public_storefront_products").select(PUBLIC_STOREFRONT_PRODUCT_FIELDS)
-      .in("vendor_id", ids).order("created_at", { ascending: false }).order("id", { ascending: true }).limit(8),
+  const baselineQuery = getCatalogue(parseCatalogueParams({}), vendors)
+  const discoveryQuery = selection.category || selection.sort !== "newest"
+    ? getCatalogue(selection, vendors) : baselineQuery
+  const [baselineResult, discoveryResult, categoriesResult] = await Promise.all([
+    baselineQuery,
+    discoveryQuery,
     supabase.from("public_storefront_products").select("category")
       .in("vendor_id", ids).limit(1000),
   ])
-  if (productsResult.error || categoriesResult.error) {
+  if (categoriesResult.error) {
     throw new Error("Unable to load the market today.")
   }
   const categoryCounts = new Map<string, number>()
@@ -42,15 +50,21 @@ async function getHomepageData() {
       }
     }
   }
-  return { products: (productsResult.data ?? []) as StorefrontProduct[], vendors, categoryCounts }
+  return {
+    products: baselineResult.products.slice(0, 8).map(({ product }) => product),
+    discoveryProducts: discoveryResult.products.slice(0, 8).map(({ product }) => product),
+    discoveryTotal: discoveryResult.total, vendors, categoryCounts,
+  }
 }
 
 function SectionHeading({ title, note }: { title: string; note: string }) {
   return <div className="muse-section-heading"><div><MuseAwning /><h2>{title}</h2></div><p>{note}</p></div>
 }
 
-export default async function Home() {
-  const { products, vendors, categoryCounts } = await getHomepageData()
+export default async function Home({ searchParams }: { searchParams: Promise<RawCatalogueParams> }) {
+  const raw = await searchParams
+  const selection = parseCatalogueParams({ category: raw.category, sort: raw.sort })
+  const { products, discoveryProducts, discoveryTotal, vendors, categoryCounts } = await getHomepageData(selection)
   const vendorById = new Map(vendors.map((vendor) => [vendor.id, vendor]))
   const featuredVendors = vendors.slice(0, 4)
   const availableCategories = STORE_CATEGORIES.filter((category) => (categoryCounts.get(category.slug) ?? 0) > 0)
@@ -66,20 +80,23 @@ export default async function Home() {
       <section className="muse-section muse-shop muse-wrap" id="shop">
         <SectionHeading title="What's in the market today" note="Mix items from different vendors in one basket and pay for them once." />
         <div className="muse-categories" aria-label="Browse by category">
-          <Link href="/products" className="muse-category muse-category-all"><span className="muse-category-icon"><ShoppingBag size={19} /></span><strong>Whole market</strong></Link>
+          <Link href={homepageShopHref("", selection.sort)} className="muse-category" aria-current={!selection.category ? "true" : undefined}><span className="muse-category-icon"><ShoppingBag size={19} /></span><strong>Whole market</strong></Link>
           {availableCategories.map((category) => {
             const Icon = categoryIcons[category.slug] ?? Store
-            return <Link key={category.slug} href={`/products?category=${category.slug}`} className="muse-category">
+            return <Link key={category.slug} href={homepageShopHref(category.slug, selection.sort)} className="muse-category" aria-current={selection.category === category.slug ? "true" : undefined}>
               <span className="muse-category-icon"><Icon size={19} /></span>
               <span className="muse-category-count">{categoryCounts.get(category.slug)}</span>
               <strong>{category.name}</strong>
             </Link>
           })}
         </div>
-        <Link href="/products" className="muse-text-link">Browse all products, with filters <ArrowRight size={16} /></Link>
-        {products.length > 0 && <p className="muse-result-line"><b>{products.length} products</b> · Newest first</p>}
-        {products.length ? <div className="muse-product-grid">
-          {products.map((product, index) => {
+        <Link href="/products" className="muse-browse-all">Browse all products, with filters<ArrowRight size={16} strokeWidth={2.3} /></Link>
+        <div className="muse-home-toolbar">
+          <p className="muse-result-line" aria-live="polite"><b>{discoveryProducts.length} of {discoveryTotal} products</b> · {STORE_CATEGORIES.find((category) => category.slug === selection.category)?.name ?? "Whole market"}</p>
+          <HomepageSort category={selection.category} sort={selection.sort} />
+        </div>
+        {discoveryProducts.length ? <div className="muse-product-grid">
+          {discoveryProducts.map((product, index) => {
             const vendor = vendorById.get(product.vendor_id)
             return <ProductCard key={product.id} product={product} index={index} vendorName={vendor?.name} vendorLocation={vendor?.location ?? undefined} />
           })}

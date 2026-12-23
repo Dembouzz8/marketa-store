@@ -55,6 +55,7 @@ function cardAction(product) {
     react: { useMemo: (factory) => factory(), useRef: (current) => ({ current }),
       useLayoutEffect: (effect) => { effect() } },
     "framer-motion": { motion: { div: "motion.div" } },
+    "lucide-react": { MapPin: "map-pin", Plus: "plus" },
     "next/link": { __esModule: true, default: "link" },
     "@/components/product-image": { ProductImage: "product-image" },
     "@/components/ui/button": { Button: "button" },
@@ -63,7 +64,7 @@ function cardAction(product) {
     "@/lib/public-pricing": pricing,
     "@/lib/storefront-availability": { getStockAvailabilityLabel: () => "In Stock",
       getStorefrontAvailableStock: (value) => value.stock },
-    "@/lib/store": { useCartStore: (selector) => selector({ addItem: (item) => {
+    "@/lib/store": { useCartStore: (selector) => selector({ resolveConflictingAddition: () => "invalid", addItem: (item) => {
       added.push(item)
       return outcome.promise
     } }) },
@@ -309,9 +310,11 @@ test("all active card loaders share the projection fields without per-card prici
   for (const name of ["catalogue_min_amount_kobo", "catalogue_max_amount_kobo"]) {
     assert.ok(catalogue.includes(name))
   }
-  for (const loader of [catalogue, detail, home]) {
+  for (const loader of [catalogue, detail]) {
     assert.match(loader, /\.select\(PUBLIC_STOREFRONT_PRODUCT_FIELDS\)/u)
   }
+  assert.match(home, /getCatalogue\(selection, vendors\)/u)
+  assert.match(home, /getCatalogue\(parseCatalogueParams\(\{\}\), vendors\)/u)
   assert.match(card, /cataloguePriceLabel\(product\)/u)
   assert.match(card, /product\.variant_mode === "none"[\s\S]*OrdinaryProductCardAction/u)
   assert.match(card, /Select Options/u)
