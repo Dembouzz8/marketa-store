@@ -449,7 +449,6 @@ export function ApplicationForm() {
             </div>
 <div>
               <Label htmlFor="phone">Phone number</Label>
-              <p className="rd31-hint" id="phone-hint">A Nigerian number, for example 0803 123 4567.</p>
               <div className="rd3-application-input"><Phone size={19} aria-hidden="true" /><Input placeholder="0803 123 4567"
                 id="phone"
                 name="phone"
@@ -464,6 +463,7 @@ export function ApplicationForm() {
                 className={`mt-2 ${inputClassName}`}
                 required
                /></div>
+              <p className="rd31-hint" id="phone-hint">A Nigerian number, for example 0803 123 4567.</p>
               <FieldError field="phone" message={errors.phone} />
             </div></div>
 <div>

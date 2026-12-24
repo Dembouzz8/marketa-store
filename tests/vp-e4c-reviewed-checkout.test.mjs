@@ -503,7 +503,11 @@ async function renderedCheckoutHarness(options = {}) {
   const component = load("src/components/checkout-modal.tsx", {
     react: syntheticReact,
     "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "fragment" },
-    "lucide-react": { Check: "icon", Loader2: "icon", MapPin: "icon" },
+    "lucide-react": new Proxy({}, { get: () => "icon" }),
+    "@/components/basket-vendors": { useBasketVendors: () => ({}) },
+    "@/components/checkout-account-details": { CheckoutAccountDetails: "account-details" },
+    "@/components/product-image": { ProductImage: "img" },
+    "@/lib/basket-presentation": load("src/lib/basket-presentation.ts"),
     "@/components/ui/button": { Button: "button" },
     "@/components/ui/dialog": { Dialog: "dialog", DialogContent: "content",
       DialogDescription: "description", DialogHeader: "header", DialogTitle: "title" },
@@ -522,7 +526,7 @@ async function renderedCheckoutHarness(options = {}) {
     "@/lib/reviewed-checkout-coordination": runtimeCoordination,
     "@/lib/nigerian-states": { NIGERIAN_STATES: ["Lagos"] },
     "@/lib/supabase-browser": { createSupabaseBrowserClient: () => supabase },
-    "@/lib/store": runtimeStore, "@/lib/utils": { cn: (...values) => values.filter(Boolean).join(" ") },
+    "@/lib/store": runtimeStore, "@/lib/utils": { cn: (...values) => values.filter(Boolean).join(" "), getProductImage: images => images[0] ?? "fixture.png" },
   }, {
     window: { localStorage: reviewedStore, sessionStorage: legacyStore,
       addEventListener(name, listener) { windowListeners.set(name, listener) },

@@ -161,11 +161,10 @@ export default function CustomerRegisterPage() {
               </div>
               <div>
                 <Label htmlFor="customer-register-phone">Phone number</Label>
-                <p id="register-phone-hint" className="rd31-hint">For example 0803 123 4567, or use + and your country code.</p>
                 <div className="relative"><Phone aria-hidden="true" className="rd31-field-icon" />
                   <Input id="customer-register-phone" name="phone" type="tel" inputMode="tel" placeholder="0803 123 4567" autoComplete="tel" maxLength={32} value={phone}
                     onChange={event => { setPhone(event.target.value); setErrors(current => ({ ...current, phone: undefined, form: undefined })) }}
-                    aria-invalid={Boolean(errors.phone)} aria-describedby={`register-phone-hint${errors.phone ? " register-phone-error" : ""}`} className={inputClassName} required />
+                    aria-invalid={Boolean(errors.phone)} aria-describedby={errors.phone ? "register-phone-error" : undefined} className={inputClassName} required />
                 </div>
                 {errors.phone && <p id="register-phone-error" className="rd31-error">{errors.phone}</p>}
               </div>

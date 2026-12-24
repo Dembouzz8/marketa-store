@@ -6,6 +6,7 @@ import { isCustomerVariantCheckoutEnabled } from "@/lib/customer-variant-checkou
 import { Bricolage_Grotesque, Public_Sans } from "next/font/google"
 import "../muse.css"
 import "../muse-onboarding.css"
+import "../muse-commerce.css"
 
 const displayFont = Bricolage_Grotesque({ subsets: ["latin"], variable: "--font-muse-display" })
 const bodyFont = Public_Sans({ subsets: ["latin"], variable: "--font-muse-body" })
@@ -19,6 +20,7 @@ export default function StoreLayout({
     <div className={`muse-storefront ${displayFont.variable} ${bodyFont.variable}`}>
       <StorefrontChrome navbar={<Navbar />} footer={<Footer />}>
       <CartSidebar
+        fontClassName={`${displayFont.variable} ${bodyFont.variable}`}
         variantCheckoutEnabled={isCustomerVariantCheckoutEnabled(
           process.env.CUSTOMER_VARIANT_CHECKOUT_ENABLED
         )}

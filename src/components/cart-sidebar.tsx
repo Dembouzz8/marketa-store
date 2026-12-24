@@ -1,8 +1,10 @@
 "use client"
 
-import { Loader2, Minus, Plus, ShoppingBag, Trash2, X } from "lucide-react"
+import { Loader2, Minus, Plus, ShoppingBag, Trash2, X, Store, ArrowRight } from "lucide-react"
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react"
 
+import { groupBasketLines } from "@/lib/basket-presentation"
+import { useBasketVendors } from "@/components/basket-vendors"
 import { CheckoutModal } from "@/components/checkout-modal"
 import { ProductImage } from "@/components/product-image"
 import { Button } from "@/components/ui/button"
@@ -43,8 +45,10 @@ function isProfileComplete(profile: CustomerProfileReadiness | null) {
 
 export function CartSidebar({
   variantCheckoutEnabled,
+  fontClassName = "",
 }: {
   variantCheckoutEnabled: boolean
+  fontClassName?: string
 }) {
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false)
   const [entryAccountId, setEntryAccountId] = useState<string | null>(null)
@@ -64,6 +68,8 @@ export function CartSidebar({
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [cartActionError, setCartActionError] = useState<string | null>(null)
   const totalItems = useCartStore((state) => state.totalItems())
+  const vendors = useBasketVendors(items.map(item => item.product.id), isCartOpen, supabase)
+  const groups = groupBasketLines(items, item => item.product.id, vendors)
   const cartTotal = calculateCartTotal(items)
   const estimatedTotal = estimateCartTotal(items)
   const hasHydratedCart = useSyncExternalStore(
@@ -206,26 +212,27 @@ export function CartSidebar({
         <SheetContent
           side="right"
           showCloseButton={false}
-          className="h-[100dvh] max-h-[100dvh] w-full gap-0 overflow-hidden bg-white p-0 sm:max-w-[400px]"
+          overlayClassName="rd4-overlay"
+          className={`rd4 rd4-basket ${fontClassName}`}
         >
-          <SheetHeader className="flex shrink-0 flex-row items-center justify-between space-y-0 border-b border-zinc-200 p-4 text-left">
-            <div className="flex items-center gap-2">
+          <SheetHeader className="d-head">
+            <div className="d-heading">
               <ShoppingBag className="size-5 text-amber-500" />
               <SheetTitle className="text-lg font-semibold text-zinc-900">
-                Your Cart
+                Your basket
               </SheetTitle>
-              <span className="rounded-full bg-amber-500 px-2 py-0.5 text-xs font-bold text-zinc-900">
+              <span className="d-count" aria-label="Items in basket">
                 {totalItems}
               </span>
-              <SheetDescription className="sr-only">
-                Review products in your cart and proceed to checkout.
+              <SheetDescription className="d-subtitle">
+                {items.length === 0 ? "Nothing in it yet" : `${totalItems} ${totalItems === 1 ? "item" : "items"}${groups.every(group => group.vendor) ? ` · ${groups.length} ${groups.length === 1 ? "vendor" : "vendors"}` : ""} · one payment`}
               </SheetDescription>
             </div>
             <button
               type="button"
               onClick={() => setCartOpen(false)}
-              className="rounded-lg p-2 text-zinc-400 transition-colors hover:bg-zinc-100 hover:text-zinc-900"
-              aria-label="Close cart"
+              className="rd4-icon-button"
+              aria-label="Close basket"
             >
               <X className="size-5" />
             </button>
@@ -250,37 +257,42 @@ export function CartSidebar({
           )}
 
           {items.length === 0 ? (
-            <div className="flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto overscroll-contain px-6 text-center touch-pan-y [-webkit-overflow-scrolling:touch]">
+            <div className="d-empty">
               <ShoppingBag className="size-20 text-zinc-200" />
               <h3 className="mt-6 text-lg font-semibold text-zinc-900">
-                Your cart is empty
+                Your basket is empty
               </h3>
               <p className="mt-2 text-sm text-zinc-500">
-                Add items from the store to get started
+                Add from as many vendors as you like. You will still pay once.
               </p>
               <Button
                 type="button"
-                onClick={() => setCartOpen(false)}
+                onClick={() => { setCartOpen(false); window.location.assign("/products") }}
                 className="mt-6 rounded-lg bg-zinc-900 px-5 text-white hover:bg-zinc-700"
               >
-                Continue Shopping
+                Browse the market
               </Button>
               <Button type="button" variant="outline" onClick={() => { setEntryAccountId(null); setCartOpen(false); setIsCheckoutOpen(true) }}
                 className="mt-3 rounded-lg">Recover an existing checkout</Button>
             </div>
           ) : (
             <>
-              <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 touch-pan-y [-webkit-overflow-scrolling:touch]">
+              <div className="d-body">
                 <div className="space-y-4 py-4 pb-6">
-                  {items.map((item) => (
-                    <div key={item.cartLineId}>
+                  {groups.map(group => {
+                    const subtotal = calculateCartTotal(group.lines)
+                    const estimate = estimateCartTotal(group.lines)
+                    return <section className="vendor-group" key={group.key}>
+                      <h3><Store size={15} aria-hidden="true" />{group.vendor?.name ?? "Seller details unavailable"}</h3>
+                      {group.lines.map((item) => (
+                    <div key={item.cartLineId} className="basket-line">
                       <div className="flex gap-3">
                         <ProductImage
                           src={getProductImage(item.product.images)}
                           alt={item.product.name}
-                          width={48}
-                          height={48}
-                          className="size-12 rounded-lg object-cover"
+                          width={62}
+                          height={62}
+                          className="basket-photo"
                         />
                         <div className="min-w-0 flex-1">
                           <div className="flex items-start justify-between gap-2">
@@ -295,8 +307,8 @@ export function CartSidebar({
                                   ? " · Last known estimate" : ""}
                               </p>
                               {item.unit_amount_kobo !== null && (
-                                <p className="text-xs text-zinc-600">
-                                  Subtotal: {formatPublicKobo(item.unit_amount_kobo * item.quantity)}
+                                <p className="basket-line-total">
+                                  <span className="sr-only">Line subtotal</span> {formatPublicKobo(item.unit_amount_kobo * item.quantity)}
                                 </p>
                               )}
                               {item.price_change_from_kobo !== undefined && (
@@ -336,7 +348,7 @@ export function CartSidebar({
                               <Trash2 className="size-4" />
                             </button>
                           </div>
-                          <div className="mt-3 flex items-center gap-2">
+                          <div className="basket-quantity">
                             <button
                               type="button"
                               onClick={() =>
@@ -346,7 +358,7 @@ export function CartSidebar({
                                 )
                               }
                               className="flex size-7 items-center justify-center rounded bg-zinc-100 text-sm font-medium text-zinc-700 disabled:cursor-not-allowed disabled:text-zinc-300"
-                              aria-label="Decrease quantity"
+                              aria-label={`Decrease quantity for ${item.product.name}`}
                             >
                               <Minus className="size-3.5" />
                             </button>
@@ -362,7 +374,7 @@ export function CartSidebar({
                                 )
                               }
                               className="flex size-7 items-center justify-center rounded bg-zinc-100 text-sm font-medium text-zinc-700 disabled:cursor-not-allowed disabled:text-zinc-300"
-                              aria-label="Increase quantity"
+                              aria-label={`Increase quantity for ${item.product.name}`}
                               disabled={
                                 item.quantity >= 99 ||
                                 item.quantity >=
@@ -379,10 +391,13 @@ export function CartSidebar({
                       <Separator className="mt-4" />
                     </div>
                   ))}
+                      <p className="vendor-subtotal"><span>Seller subtotal</span><b>{subtotal.valid ? formatPublicKobo(Number(subtotal.totalKobo)) : estimate.complete ? `${formatPublicKobo(Number(estimate.totalKobo))} estimated` : "Unavailable"}</b></p>
+                    </section>
+                  })}
                 </div>
               </div>
 
-              <div className="shrink-0 space-y-4 border-t border-zinc-200 bg-white px-4 pt-4 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+              <div className="d-foot space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-sm text-zinc-500">Subtotal</span>
                   <span className="text-lg font-bold text-zinc-900">
@@ -438,7 +453,7 @@ export function CartSidebar({
                       Checking account...
                     </>
                   ) : (
-                    "Proceed to Checkout"
+                    <>Proceed to checkout <ArrowRight size={18} aria-hidden="true" /></>
                   )}
                 </Button>
                 <Button type="button" variant="outline" onClick={() => { setEntryAccountId(null); setCartOpen(false); setIsCheckoutOpen(true) }}
@@ -458,6 +473,8 @@ export function CartSidebar({
       </Sheet>
 
       <CheckoutModal
+        onBackToBasket={() => setCartOpen(true)}
+        fontClassName={fontClassName}
         open={isCheckoutOpen}
         onOpenChange={setIsCheckoutOpen}
         variantCheckoutEnabled={variantCheckoutEnabled}

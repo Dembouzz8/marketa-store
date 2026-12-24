@@ -1,6 +1,6 @@
 "use client"
 
-import { Check, Loader2, MapPin } from "lucide-react"
+import { Check, Loader2, MapPin, X, ShieldCheck, Store } from "lucide-react"
 import {
   useEffect,
   useLayoutEffect,
@@ -10,6 +10,10 @@ import {
   useSyncExternalStore,
 } from "react"
 
+import { useBasketVendors } from "@/components/basket-vendors"
+import { CheckoutAccountDetails } from "@/components/checkout-account-details"
+import { ProductImage } from "@/components/product-image"
+import { groupBasketLines } from "@/lib/basket-presentation"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -20,7 +24,6 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
-import { ScrollArea } from "@/components/ui/scroll-area"
 import { Separator } from "@/components/ui/separator"
 import { formatPublicKobo } from "@/lib/public-pricing"
 import { createCartFingerprint, getPaymentStatus } from "@/lib/payment-recovery"
@@ -48,10 +51,12 @@ import {
   subscribeToReviewedVerification,
   useCartStore,
 } from "@/lib/store"
-import { cn } from "@/lib/utils"
+import { cn, getProductImage } from "@/lib/utils"
 import type { CheckoutFormData, ReviewedCheckoutPayload } from "@/types"
 
 interface CheckoutModalProps {
+  fontClassName?: string
+  onBackToBasket?: () => void
   open: boolean
   onOpenChange: (open: boolean) => void
   variantCheckoutEnabled: boolean
@@ -152,6 +157,8 @@ function recoveryGuidance(status: string): string {
 }
 
 export function CheckoutModal({
+  fontClassName = "",
+  onBackToBasket,
   open,
   onOpenChange,
   variantCheckoutEnabled,
@@ -191,6 +198,7 @@ export function CheckoutModal({
   const paymentBusyOwnerRef = useRef<symbol | null>(null)
   const recoveryBusyOwnerRef = useRef<symbol | null>(null)
   const items = useCartStore((state) => state.items)
+  const vendors = useBasketVendors(items.map(item => item.product.id), open, supabase)
   const hasHydratedCart = useSyncExternalStore(
     subscribeToCartHydration,
     getCartHydrationSnapshot,
@@ -878,23 +886,20 @@ export function CheckoutModal({
   }
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="max-h-[92vh] overflow-hidden p-0 shadow-2xl sm:max-w-xl">
-        <DialogHeader className="px-6 pt-6">
-          <DialogTitle className="text-xl font-semibold text-zinc-900">
-            Checkout
-          </DialogTitle>
-          <DialogDescription>
-            Confirm your delivery details to pay securely with Paystack.
-          </DialogDescription>
-        </DialogHeader>
-
-        <div className="px-6">
+      <DialogContent showCloseButton={false} overlayClassName="rd4-overlay" className={`rd4 rd4-checkout ${fontClassName}`}>
+        <DialogHeader className="co-head">
+          <div className="co-head-top"><div><p className="co-eyebrow">marketa<i>.</i><span>Checkout</span></p>
+            <DialogTitle className="co-title">{step === 1 ? "Your account" : step === 2 ? "Delivery address" : "Order summary"}</DialogTitle>
+            <DialogDescription className="co-sub">{step === 1
+              ? "Step 1 of 3. These details come from your Marketa profile, so there is nothing to fill in here."
+              : step === 2 ? "Step 2 of 3. Use your saved address, or enter a different one for this order."
+              : "Step 3 of 3. One order and one payment, even when your basket mixes vendors."}</DialogDescription>
+          </div><button type="button" className="co-close" aria-label="Close checkout" onClick={() => handleOpenChange(false)}><X size={20} aria-hidden="true" /></button></div>
           <StepIndicator step={step} />
-        </div>
-
-        <ScrollArea className="max-h-[64vh] px-6 pb-6">
+        </DialogHeader>
+        <div className="co-body">
           {error && (
-            <div className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-600">
+            <div role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-600">
               {error}
             </div>
           )}
@@ -917,22 +922,16 @@ export function CheckoutModal({
 
           {step === 1 && (
             <div className="space-y-4">
-              <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-4">
+              <CheckoutAccountDetails key={verifiedAccountId ?? "signed-out"} client={supabase} accountId={verifiedAccountId} />
+              <div className="co-note">
                 <h3 className="font-semibold text-zinc-900">
-                  Account contact details
+                  Look right?
                 </h3>
                 <p className="mt-2 text-sm leading-6 text-zinc-600">
-                  Marketa will use the verified name, email address and phone
-                  number saved to your customer account for this order.
+                  Checkout uses your saved profile. If anything is wrong, update your profile before paying.
                 </p>
               </div>
-              <Button
-                type="button"
-                onClick={nextStep}
-                className="h-auto w-full rounded-lg bg-amber-500 py-3 font-semibold text-zinc-900 hover:bg-amber-400"
-              >
-                Continue →
-              </Button>
+
             </div>
           )}
 
@@ -974,14 +973,14 @@ export function CheckoutModal({
                             onChange={() =>
                               selectSavedAddress(savedAddress)
                             }
-                            className="peer sr-only"
+                            className="co-address-radio peer"
                           />
                           <span
                             className={cn(
-                              "block cursor-pointer rounded-xl border bg-white p-3 text-sm transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-amber-500 peer-focus-visible:ring-offset-2",
+                              "co-addr peer-focus-visible:ring-2 peer-focus-visible:ring-green-700 peer-focus-visible:ring-offset-2",
                               isSelected
-                                ? "border-amber-400 bg-amber-50/60"
-                                : "border-zinc-200 hover:border-zinc-400"
+                                ? "selected"
+                                : ""
                             )}
                           >
                             <span className="flex items-start justify-between gap-3">
@@ -1025,14 +1024,14 @@ export function CheckoutModal({
                         value="manual"
                         checked={selectedAddressId === null}
                         onChange={useManualAddress}
-                        className="peer sr-only"
+                        className="co-address-radio peer"
                       />
                       <span
                         className={cn(
-                          "block cursor-pointer rounded-xl border bg-white p-3 text-sm transition-colors peer-focus-visible:ring-2 peer-focus-visible:ring-amber-500 peer-focus-visible:ring-offset-2",
+                          "co-addr peer-focus-visible:ring-2 peer-focus-visible:ring-green-700 peer-focus-visible:ring-offset-2",
                           selectedAddressId === null
-                            ? "border-amber-400 bg-amber-50/60"
-                            : "border-zinc-200 hover:border-zinc-400"
+                            ? "selected"
+                            : ""
                         )}
                       >
                         <span className="font-semibold text-zinc-900">
@@ -1054,20 +1053,23 @@ export function CheckoutModal({
               </div>
 
               {selectedAddressId === null && (
-                <div className="space-y-4">
+                <div className="co-manual space-y-4">
                   <IconInput
                     id="address"
                     label="Address line"
+                    placeholder="House number and street, area"
                     icon={MapPin}
                     value={formData.shipping_address.address}
                     onChange={(value) =>
                       updateAddressField("address", value)
                     }
                   />
-                  <div className="space-y-2">
+                  <div className="co-grid2"><div className="space-y-2">
                     <Label htmlFor="city">City</Label>
                     <Input
                       id="city"
+                      placeholder="City"
+                      autoComplete="address-level2"
                       value={formData.shipping_address.city}
                       onChange={(event) =>
                         updateAddressField("city", event.target.value)
@@ -1079,13 +1081,14 @@ export function CheckoutModal({
                     <Label htmlFor="state">State</Label>
                     <select
                       id="state"
+                      autoComplete="address-level1"
                       value={formData.shipping_address.state}
                       onChange={(event) =>
                         updateAddressField("state", event.target.value)
                       }
                       className="h-10 w-full rounded-lg border border-zinc-200 bg-white px-3 text-sm outline-none transition-colors focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
                     >
-                      <option value="">Select state</option>
+                      <option value="">Choose your state</option>
                       {NIGERIAN_STATES.map((state) => (
                         <option key={state} value={state}>
                           {state}
@@ -1093,9 +1096,89 @@ export function CheckoutModal({
                       ))}
                     </select>
                   </div>
+                  </div>
                 </div>
               )}
-              <div className="grid grid-cols-2 gap-3">
+
+            </div>
+          )}
+
+          {step === 3 && (
+            <div className="space-y-5">
+              {!displayedSnapshot && items.length > 0 && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                Current prices or stock need verification before Pay.
+                <Button type="button" variant="outline" className="mt-2 w-full" onClick={() => {
+                  if (!currentAction(renderedToken, verifiedAccountId ?? undefined)) return
+                  setError(null)
+                  void useCartStore.getState().refreshPrices(undefined, true)
+                }}>Verify current prices</Button>
+              </div>}
+              <div>
+                <div className="co-sec-title"><h3>Delivery to</h3><button type="button" className="co-edit" onClick={() => { if (currentAction(renderedToken)) { lifecycleRef.current += 1; setStep(2) } }}>Change address</button></div>
+                <Recap title="Delivery">
+                  <p>{displayedSnapshot?.shipping_address.address ?? formData.shipping_address.address}</p>
+                  <p>{displayedSnapshot?.shipping_address.city ?? formData.shipping_address.city},{" "}{displayedSnapshot?.shipping_address.state ?? formData.shipping_address.state}</p>
+                </Recap>
+              </div>
+              <div className="co-summary">
+                <div className="co-sec-title"><h3>Your basket, by vendor</h3>{onBackToBasket && <button type="button" className="co-edit" onClick={() => {
+                  if (!currentAction(renderedToken)) return
+                  handleOpenChange(false)
+                  onBackToBasket()
+                }}>Edit basket</button>}</div>
+                {displayedSnapshot && groupBasketLines(displayedSnapshot.lines, line => line.product_id, vendors).map(group => <section className="co-vendor" key={group.key}>
+                  <h4><Store size={16} aria-hidden="true" />{group.vendor?.name ?? "Seller details unavailable"}</h4>
+                  <div className="co-items">{group.lines.map(item => <div className="co-item" key={item.cart_line_id}>
+                    <ProductImage src={getProductImage(items.find(line => line.cartLineId === item.cart_line_id)?.product.images ?? [])} alt={item.name} width={54} height={54} />
+                    <div><b>{item.name}</b><p className="co-item-sub">Qty {item.quantity} · {formatPublicKobo(item.unit_amount_kobo)} each</p>
+                      {item.product_variant_id && <p className="co-item-sub">{item.selected_options.join(" · ")}</p>}</div>
+                    <span className="co-item-total">{formatPublicKobo(item.subtotal_amount_kobo)}</span>
+                  </div>)}</div>
+                  <p className="vendor-subtotal"><span>Seller subtotal</span><b>{formatPublicKobo(Number(group.lines.reduce((sum, line) => sum + BigInt(line.subtotal_amount_kobo), BigInt(0))))}</b></p>
+                </section>)}
+              </div>
+
+              <div className="text-sm">
+                <Recap title="Account contact">
+                  <p>
+                    Your verified account contact details will be saved with
+                    this order.
+                  </p>
+                </Recap>
+              </div>
+
+              <Separator />
+              <div className="co-total">
+                <span className="text-sm font-medium">Total</span>
+                <span className="text-3xl font-bold text-amber-600">
+                  {displayedSnapshot ? formatPublicKobo(displayedSnapshot.total_amount_kobo) : "Verifying current prices"}
+                </span>
+              </div>
+              <div className="co-secure"><ShieldCheck size={18} aria-hidden="true" />Secured by Paystack</div>
+              {displayedSnapshot && !displayedSnapshot.cart_continuity_id && (
+                <p role="status" className="text-sm text-amber-800">
+                  Preparing your saved cart for checkout. If Pay stays unavailable, use a browser that supports cross-tab coordination or contact support.
+                </p>
+              )}
+
+            </div>
+          )}
+        </div>
+        <div className="co-foot">
+          {step === 1 && <div className="co-foot-actions">
+              <Button type="button" variant="outline" onClick={() => {
+                if (!currentAction(renderedToken)) return
+                handleOpenChange(false)
+                onBackToBasket?.()
+              }}>← Back</Button>
+              <Button
+                type="button"
+                onClick={nextStep}
+                className="h-auto w-full rounded-lg bg-amber-500 py-3 font-semibold text-zinc-900 hover:bg-amber-400"
+              >
+                Continue →
+              </Button></div>}
+          {step === 2 && <>              <div className="co-foot-actions">
                 <Button
                   type="button"
                   variant="outline"
@@ -1111,79 +1194,8 @@ export function CheckoutModal({
                 >
                   Continue →
                 </Button>
-              </div>
-            </div>
-          )}
-
-          {step === 3 && (
-            <div className="space-y-5">
-              {!displayedSnapshot && items.length > 0 && <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
-                Current prices or stock need verification before Pay.
-                <Button type="button" variant="outline" className="mt-2 w-full" onClick={() => {
-                  if (!currentAction(renderedToken, verifiedAccountId ?? undefined)) return
-                  setError(null)
-                  void useCartStore.getState().refreshPrices(undefined, true)
-                }}>Verify current prices</Button>
-              </div>}
-              <div className="rounded-xl bg-zinc-50 p-4">
-                <h3 className="font-semibold text-zinc-900">Order Summary</h3>
-                <div className="mt-3 max-h-40 space-y-3 overflow-y-auto">
-                  {displayedSnapshot?.lines.map((item) => (
-                    <div
-                      key={item.cart_line_id}
-                      className="flex items-center justify-between gap-4 text-sm"
-                    >
-                      <div>
-                        <p className="font-medium text-zinc-900">
-                          {item.name}
-                        </p>
-                        <p className="text-zinc-500">Qty {item.quantity}</p>
-                        {item.product_variant_id && (
-                          <p className="text-xs text-zinc-500">
-                            {item.selected_options.join(" · ")}
-                          </p>
-                        )}
-                      </div>
-                      <p className="font-semibold text-zinc-900">
-                        {formatPublicKobo(item.unit_amount_kobo)} each · {formatPublicKobo(item.subtotal_amount_kobo)}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              <div className="grid gap-3 text-sm sm:grid-cols-2">
-                <Recap title="Account contact">
-                  <p>
-                    Your verified account contact details will be saved with
-                    this order.
-                  </p>
-                </Recap>
-                <Recap title="Delivery">
-                  <p>{displayedSnapshot?.shipping_address.address ?? formData.shipping_address.address}</p>
-                  <p>
-                    {displayedSnapshot?.shipping_address.city ?? formData.shipping_address.city},{" "}
-                    {displayedSnapshot?.shipping_address.state ?? formData.shipping_address.state}
-                  </p>
-                </Recap>
-              </div>
-
-              <Separator />
-              <div className="flex items-center justify-between">
-                <span className="text-sm font-medium text-zinc-500">Total</span>
-                <span className="text-3xl font-bold text-amber-600">
-                  {displayedSnapshot ? formatPublicKobo(displayedSnapshot.total_amount_kobo) : "Verifying current prices"}
-                </span>
-              </div>
-              <div className="rounded-full bg-emerald-50 px-4 py-2 text-center text-sm font-medium text-emerald-600">
-                🔒 Secured by Paystack
-              </div>
-              {displayedSnapshot && !displayedSnapshot.cart_continuity_id && (
-                <p role="status" className="text-sm text-amber-800">
-                  Preparing your saved cart for checkout. If Pay stays unavailable, use a browser that supports cross-tab coordination or contact support.
-                </p>
-              )}
-              <Button
+              </div></>}
+          {step === 3 && <div className="co-foot-actions co-payment-actions">              <Button
                 type="button"
                 onClick={handlePayment}
                 disabled={!canPay}
@@ -1201,10 +1213,8 @@ export function CheckoutModal({
                 className="h-auto w-full rounded-lg py-3"
               >
                 ← Back
-              </Button>
-            </div>
-          )}
-        </ScrollArea>
+              </Button></div>}
+        </div>
       </DialogContent>
     </Dialog>
   )
@@ -1217,37 +1227,12 @@ function StepIndicator({ step }: { step: CheckoutStep }) {
     { number: 3, label: "Summary" },
   ] as const
 
-  return (
-    <div className="mb-6 flex items-center">
-      {steps.map((item, index) => {
-        const isCompleted = step > item.number
-        const isActive = step === item.number
-
-        return (
-          <div key={item.number} className="flex flex-1 items-center">
-            <div className="flex flex-col items-center gap-2">
-              <div
-                className={cn(
-                  "flex size-9 items-center justify-center rounded-full text-sm font-bold",
-                  isCompleted && "bg-emerald-500 text-white",
-                  isActive && "bg-amber-500 text-zinc-900",
-                  !isCompleted && !isActive && "bg-zinc-200 text-zinc-500"
-                )}
-              >
-                {isCompleted ? <Check className="size-4" /> : item.number}
-              </div>
-              <span className="text-xs font-medium text-zinc-500">
-                {item.label}
-              </span>
-            </div>
-            {index < steps.length - 1 && (
-              <div className="mx-3 h-px flex-1 bg-zinc-200" />
-            )}
-          </div>
-        )
-      })}
-    </div>
-  )
+  return <ol className="co-steps" aria-label="Checkout progress">
+    {steps.map(item => <li key={item.number} className={step > item.number ? "done" : step === item.number ? "active" : ""} aria-current={step === item.number ? "step" : undefined}>
+      <span className="co-step-dot">{step > item.number ? <Check size={17} aria-label="Completed" /> : item.number}</span>
+      <span className="co-step-lbl">{item.label}</span>
+    </li>)}
+  </ol>
 }
 
 function IconInput({
@@ -1274,6 +1259,7 @@ function IconInput({
         <Icon className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-zinc-400" />
         <Input
           id={id}
+          autoComplete={id === "address" ? "street-address" : undefined}
           type={type}
           placeholder={placeholder}
           value={value}

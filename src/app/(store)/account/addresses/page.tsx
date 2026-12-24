@@ -1,3 +1,4 @@
+import { CustomerAccountNavigation } from "@/components/customer-account-navigation"
 import Link from "next/link"
 import { MapPin } from "lucide-react"
 import { redirect } from "next/navigation"
@@ -37,7 +38,8 @@ export default async function CustomerAddressesPage() {
     .order("id", { ascending: true })
 
   return (
-    <main className="bg-zinc-50 px-4 py-10 sm:px-6 sm:py-16">
+    <main className="rd4 rd4-account bg-zinc-50 px-4 py-10 sm:px-6 sm:py-16">
+      <CustomerAccountNavigation current="addresses" />
       <div className="mx-auto w-full max-w-5xl">
         <div className="flex items-start gap-4">
           <span className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-amber-100 text-amber-700">

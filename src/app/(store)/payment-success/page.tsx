@@ -424,10 +424,10 @@ function PaymentSuccessContent() {
 function PaymentStateShell({ children }: { children: React.ReactNode }) {
   return (
     <main
-      className="flex min-h-screen items-center justify-center bg-zinc-50 px-4 py-16"
+      className="rd4 rd4-payment flex min-h-screen items-center justify-center bg-zinc-50 px-4 py-16"
       aria-live="polite"
     >
-      <div className="w-full max-w-lg rounded-xl border border-zinc-200 bg-white p-8 text-center shadow-xl">
+      <div className="rd4-result-panel">
         {children}
       </div>
     </main>

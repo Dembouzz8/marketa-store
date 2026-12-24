@@ -792,6 +792,8 @@ test("actual cart sidebar renders exact money and an inline automatic price noti
     "lucide-react": { Loader2: "icon", Minus: "icon", Plus: "icon",
       ShoppingBag: "icon", Trash2: "icon", X: "icon" },
     "@/components/checkout-modal": { CheckoutModal: "checkout-modal" },
+    "@/components/basket-vendors": { useBasketVendors: () => ({}) },
+    "@/lib/basket-presentation": load("src/lib/basket-presentation.ts"),
     "@/components/product-image": { ProductImage: "product-image" },
     "@/components/ui/button": { Button: "button" },
     "@/components/ui/separator": { Separator: "separator" },
@@ -810,7 +812,7 @@ test("actual cart sidebar renders exact money and an inline automatic price noti
   }
   const copy = textContent(tree)
   assert.match(copy, /₦1,400\.25/u)
-  assert.match(copy, /Subtotal: ₦2,800\.50/u)
+  assert.match(copy, /Line subtotal\s*₦2,800\.50/u)
   assert.match(copy, /Price updated from ₦1,200/u)
   assert.doesNotMatch(copy, /Accept updated price|Reject price change/u)
 })

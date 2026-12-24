@@ -1,3 +1,4 @@
+import { CustomerAccountNavigation } from "@/components/customer-account-navigation"
 import Image from "next/image"
 import Link from "next/link"
 import {
@@ -174,7 +175,8 @@ export default async function CustomerOrdersPage({
   }
 
   return (
-    <main className="bg-zinc-50 px-4 py-10 sm:px-6 sm:py-16">
+    <main className="rd4 rd4-account bg-zinc-50 px-4 py-10 sm:px-6 sm:py-16">
+      <CustomerAccountNavigation current="orders" />
       <div className="mx-auto w-full max-w-5xl">
         <div className="flex items-start gap-4">
           <span className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-amber-100 text-amber-700">
@@ -353,7 +355,8 @@ function OrdersEmptyState() {
 
 function OrdersQueryError() {
   return (
-    <main className="bg-zinc-50 px-4 py-10 sm:px-6 sm:py-16">
+    <main className="rd4 rd4-account bg-zinc-50 px-4 py-10 sm:px-6 sm:py-16">
+      <CustomerAccountNavigation current="orders" />
       <section className="mx-auto w-full max-w-2xl rounded-2xl border border-red-200 bg-white p-6 text-center shadow-sm sm:p-8">
         <ReceiptText className="mx-auto size-10 text-red-500" aria-hidden="true" />
         <h1 className="mt-4 text-2xl font-semibold text-zinc-900">

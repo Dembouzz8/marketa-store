@@ -135,6 +135,7 @@ test("actual profile page skips only complete setup and preserves incomplete/err
       "next/navigation": { redirect: destination => { redirects.push(destination); throw new Error("redirect") } },
       "@/lib/supabase-server": { createSupabaseServerClient: async () => client },
       "@/lib/initialize-registration-profile": { initializeRegistrationProfile: async (bound, account) => { assert.equal(bound, client); assert.equal(account, user); calls.push("initialize"); return result } },
+      "@/components/customer-account-navigation": { CustomerAccountNavigation: "nav" },
       "@/lib/customer-registration": { validateCustomerProfile }, "./profile-form": { ProfileForm: "profile-form" },
     }
     vm.runInNewContext(output, { module: loaded, exports: loaded.exports, require: name => { assert.ok(name in mocks, name); return mocks[name] } })
