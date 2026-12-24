@@ -13,10 +13,11 @@ import { validateCustomerProfile } from "@/lib/customer-registration"
 export default async function CustomerProfilePage({
   searchParams,
 }: {
-  searchParams: Promise<{ setup?: string | string[] }>
+  searchParams: Promise<{ setup?: string | string[]; checkout?: string | string[] }>
 }) {
   const resolvedSearchParams = await searchParams
   const isSetupMode = resolvedSearchParams.setup === "1"
+  const isCheckoutFlow = resolvedSearchParams.checkout === "1"
   const supabase = await createSupabaseServerClient()
   const {
     data: { user },
@@ -32,7 +33,7 @@ export default async function CustomerProfilePage({
   const profile = data as CustomerProfileDetails | null
   if (isSetupMode && !error && profile &&
     Object.keys(validateCustomerProfile(profile.full_name, profile.phone).errors).length === 0) {
-    redirect("/")
+    redirect(isCheckoutFlow ? "/cart" : "/")
   }
 
   return (
@@ -85,6 +86,7 @@ export default async function CustomerProfilePage({
             initialFullName={profile?.full_name ?? ""}
             initialPhone={profile?.phone ?? ""}
             isSetupMode={isSetupMode}
+            isCheckoutFlow={isCheckoutFlow}
           />
         )}
       </section>

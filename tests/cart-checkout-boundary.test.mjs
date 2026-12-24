@@ -448,11 +448,11 @@ test("payment-success cleanup still requires matching healthy cart evidence", ()
 })
 
 test("both checkout layers independently enforce reviewed preparation guards", () => {
-  const sidebar = read("src/components/cart-sidebar.tsx")
+  const basket = read("src/components/basket-page.tsx")
   const checkout = read("src/components/checkout-modal.tsx")
 
   assert.match(
-    sidebar,
+    basket,
     /const handleProceedToCheckout[\s\S]*prepareCheckoutSeparation\(useCartStore\.getState\(\)\.items, variantCheckoutEnabled\)[\s\S]*currentStructure\.status === "contained"/u
   )
   assert.match(
@@ -484,14 +484,14 @@ test("checkout gate accepts only exact true and stays server-controlled", () => 
     assert.equal(checkoutGate.isCustomerVariantCheckoutEnabled(value), false)
   }
   assert.equal(checkoutGate.isCustomerVariantCheckoutEnabled("true"), true)
-  const layout = read("src/app/(store)/layout.tsx")
-  const sidebar = read("src/components/cart-sidebar.tsx")
+  const cartPage = read("src/app/(store)/cart/page.tsx")
+  const basket = read("src/components/basket-page.tsx")
   const modal = read("src/components/checkout-modal.tsx")
   const edge = read("supabase/functions/handle-checkout/index.ts")
-  assert.match(layout, /process\.env\.CUSTOMER_VARIANT_CHECKOUT_ENABLED/u)
-  assert.doesNotMatch(layout, /NEXT_PUBLIC_CUSTOMER_VARIANT_CHECKOUT_ENABLED/u)
-  assert.match(sidebar, /variantCheckoutEnabled=\{variantCheckoutEnabled\}/u)
-  assert.match(sidebar, /prepareCheckoutSeparation\(useCartStore\.getState\(\)\.items, variantCheckoutEnabled\)/u)
+  assert.match(cartPage, /process\.env\.CUSTOMER_VARIANT_CHECKOUT_ENABLED/u)
+  assert.doesNotMatch(cartPage, /NEXT_PUBLIC_CUSTOMER_VARIANT_CHECKOUT_ENABLED/u)
+  assert.match(basket, /variantCheckoutEnabled=\{variantCheckoutEnabled\}/u)
+  assert.match(basket, /prepareCheckoutSeparation\(useCartStore\.getState\(\)\.items, variantCheckoutEnabled\)/u)
   assert.match(modal, /variant_checkout_enabled: variantCheckoutEnabled/u)
   assert.match(edge, /Deno\.env\.get\("VARIANT_CHECKOUT_ENABLED"\) === "true"/u)
   assert.match(edge, /if \(!variantCheckoutAllowed\(items\)\)/u)

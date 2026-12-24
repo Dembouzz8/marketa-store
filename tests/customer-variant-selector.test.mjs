@@ -528,7 +528,7 @@ test("customer variant cart gate defaults OFF and is server-controlled", () => {
 test("D3-A2 leaves cart, checkout, payment recovery, and Edge checkout untouched", () => {
   const statusSensitiveFiles = [
     "src/lib/store.ts",
-    "src/components/cart-sidebar.tsx",
+    "src/components/basket-page.tsx",
     "src/components/checkout-modal.tsx",
     "src/lib/payment-recovery.ts",
     "supabase/functions/handle-checkout/index.ts",

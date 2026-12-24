@@ -75,7 +75,7 @@ function CustomerLoginForm() {
         return
       }
 
-      window.location.assign(isVendorOnboarding ? "/vendor/onboarding" : "/")
+      window.location.assign(isVendorOnboarding ? "/vendor/onboarding" : isCheckoutFlow ? "/cart" : "/")
     } catch {
       setErrors({
         form: "We couldn't sign you in right now. Please try again.",

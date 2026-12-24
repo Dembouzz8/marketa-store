@@ -1,6 +1,7 @@
 "use client"
 
-import { Loader2, Minus, Plus, ShoppingBag, Trash2, X, Store, ArrowRight } from "lucide-react"
+import Link from "next/link"
+import { ArrowRight, ChevronRight, Loader2, Minus, Plus, ShoppingBag, Store, Trash2 } from "lucide-react"
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react"
 
 import { groupBasketLines } from "@/lib/basket-presentation"
@@ -9,13 +10,6 @@ import { CheckoutModal } from "@/components/checkout-modal"
 import { ProductImage } from "@/components/product-image"
 import { Button } from "@/components/ui/button"
 import { Separator } from "@/components/ui/separator"
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet"
 import { createSupabaseBrowserClient } from "@/lib/supabase-browser"
 import { prepareCheckoutSeparation } from "@/lib/checkout-separation"
 import { formatPublicKobo } from "@/lib/public-pricing"
@@ -29,7 +23,6 @@ import {
   getServerCartPersistenceSnapshot,
   subscribeToCartHydration,
   subscribeToCartPersistence,
-  useCartVisibilityStore,
   useCartStore,
 } from "@/lib/store"
 import { getProductImage } from "@/lib/utils"
@@ -43,10 +36,7 @@ function isProfileComplete(profile: CustomerProfileReadiness | null) {
   return Boolean(profile?.full_name?.trim() && profile.phone?.trim())
 }
 
-export function CartSidebar({
-  variantCheckoutEnabled,
-  fontClassName = "",
-}: {
+export function BasketPage({ variantCheckoutEnabled, fontClassName = "" }: {
   variantCheckoutEnabled: boolean
   fontClassName?: string
 }) {
@@ -59,8 +49,6 @@ export function CartSidebar({
   )
   const supabase = useMemo(() => createSupabaseBrowserClient(), [])
   const items = useCartStore((state) => state.items)
-  const isCartOpen = useCartVisibilityStore((state) => state.isCartOpen)
-  const setCartOpen = useCartVisibilityStore((state) => state.setCartOpen)
   const removeItem = useCartStore((state) => state.removeItem)
   const updateQuantity = useCartStore((state) => state.updateQuantity)
   const refreshPrices = useCartStore((state) => state.refreshPrices)
@@ -68,7 +56,7 @@ export function CartSidebar({
   const [isRefreshing, setIsRefreshing] = useState(false)
   const [cartActionError, setCartActionError] = useState<string | null>(null)
   const totalItems = useCartStore((state) => state.totalItems())
-  const vendors = useBasketVendors(items.map(item => item.product.id), isCartOpen, supabase)
+  const vendors = useBasketVendors(items.map(item => item.product.id), true, supabase)
   const groups = groupBasketLines(items, item => item.product.id, vendors)
   const cartTotal = calculateCartTotal(items)
   const estimatedTotal = estimateCartTotal(items)
@@ -96,10 +84,10 @@ export function CartSidebar({
     : cartPersistenceMessage(hasHydratedCart, persistenceHealth.status)
 
   useEffect(() => {
-    if (isCartOpen && hasHydratedCart && items.length > 0) void refreshPrices()
-    // Hydration and opening are the only automatic triggers.
+    if (hasHydratedCart && items.length > 0) void refreshPrices()
+    // Entering this page or finishing hydration triggers the existing price read.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasHydratedCart, isCartOpen, refreshPrices])
+  }, [hasHydratedCart, refreshPrices])
 
   useEffect(() => () => cancelPriceRefresh(), [cancelPriceRefresh])
 
@@ -115,6 +103,11 @@ export function CartSidebar({
     setCartActionError(result === "invalid"
       ? "This quantity exceeds current stock or the cart money limit."
       : result === "applied" ? null : "Your saved cart could not be updated safely.")
+  }
+
+  const handleRemove = async (cartLineId: string) => {
+    const result = await removeItem(cartLineId)
+    setCartActionError(result === "applied" ? null : "Your saved basket could not be updated safely.")
   }
 
   const handleProceedToCheckout = async () => {
@@ -144,7 +137,6 @@ export function CartSidebar({
       }
 
       if (!session?.access_token?.trim()) {
-        setCartOpen(false)
         window.location.assign("/account/login?checkout=1")
         return
       }
@@ -182,8 +174,7 @@ export function CartSidebar({
       }
 
       if (!isProfileComplete(profile as CustomerProfileReadiness | null)) {
-        setCartOpen(false)
-        window.location.assign("/account/profile?setup=1")
+        window.location.assign("/account/profile?setup=1&checkout=1")
         return
       }
 
@@ -195,7 +186,6 @@ export function CartSidebar({
       }
 
       setEntryAccountId(user.id)
-      setCartOpen(false)
       setIsCheckoutOpen(true)
     } catch {
       setCheckoutGateError(
@@ -208,47 +198,37 @@ export function CartSidebar({
 
   return (
     <>
-      <Sheet open={isCartOpen} onOpenChange={setCartOpen}>
-        <SheetContent
-          side="right"
-          showCloseButton={false}
-          overlayClassName="rd4-overlay"
-          className={`rd4 rd4-basket ${fontClassName}`}
-        >
-          <SheetHeader className="d-head">
-            <div className="d-heading">
-              <ShoppingBag className="size-5 text-amber-500" />
-              <SheetTitle className="text-lg font-semibold text-zinc-900">
-                Your basket
-              </SheetTitle>
-              <span className="d-count" aria-label="Items in basket">
-                {totalItems}
-              </span>
-              <SheetDescription className="d-subtitle">
-                {items.length === 0 ? "Nothing in it yet" : `${totalItems} ${totalItems === 1 ? "item" : "items"}${groups.every(group => group.vendor) ? ` · ${groups.length} ${groups.length === 1 ? "vendor" : "vendors"}` : ""} · one payment`}
-              </SheetDescription>
+      <main className="rd4 rd4-cart-page">
+        <div className="cart-wrap">
+          <nav className="cart-breadcrumb" aria-label="Breadcrumb">
+            <Link href="/">Home</Link><ChevronRight size={14} aria-hidden="true" />
+            <span aria-current="page">Your basket</span>
+          </nav>
+          <div className="cart-heading">
+            <div>
+              <p className="cart-eyebrow">ONE BASKET, EVERY MARKET</p>
+              <h1>Your basket<span className="cart-heading-dot">.</span></h1>
+              <p className="cart-counts" aria-live="polite">
+                {!hasHydratedCart ? "Loading basket..." :
+                  totalItems + " " + (totalItems === 1 ? "product" : "products") + " · " +
+                  (groups.every(group => group.vendor)
+                    ? groups.length + " " + (groups.length === 1 ? "vendor" : "vendors")
+                    : "Vendor count unavailable")}
+              </p>
             </div>
-            <button
-              type="button"
-              onClick={() => setCartOpen(false)}
-              className="rd4-icon-button"
-              aria-label="Close basket"
-            >
-              <X className="size-5" />
-            </button>
-          </SheetHeader>
-
+            <Link href="/products" className="cart-continue">Continue shopping <ArrowRight size={17} aria-hidden="true" /></Link>
+          </div>
           {persistenceNotice && (
             <div
               role="status"
-              className="mx-4 mt-4 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm leading-5 text-amber-900"
+              className="cart-notice rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm leading-5 text-amber-900"
             >
               {persistenceNotice}
             </div>
           )}
           {items.length > 0 && (
-            <div className="mx-4 mt-3 flex items-center justify-between text-xs text-zinc-500">
-              <span>Prices are checked when you open the cart.</span>
+            <div className="cart-refresh flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-500">
+              <span>Prices are checked when you view your basket.</span>
               <button type="button" onClick={handleRefresh} disabled={isRefreshing}
                 className="font-medium text-amber-700 hover:text-amber-800 disabled:opacity-50">
                 {isRefreshing ? "Checking..." : "Refresh prices"}
@@ -256,8 +236,8 @@ export function CartSidebar({
             </div>
           )}
 
-          {items.length === 0 ? (
-            <div className="d-empty">
+          {!hasHydratedCart ? <p role="status" className="cart-loading">Loading your basket…</p> : items.length === 0 ? (
+            <div className="cart-empty">
               <ShoppingBag className="size-20 text-zinc-200" />
               <h3 className="mt-6 text-lg font-semibold text-zinc-900">
                 Your basket is empty
@@ -267,18 +247,18 @@ export function CartSidebar({
               </p>
               <Button
                 type="button"
-                onClick={() => { setCartOpen(false); window.location.assign("/products") }}
+                onClick={() => window.location.assign("/products")}
                 className="mt-6 rounded-lg bg-zinc-900 px-5 text-white hover:bg-zinc-700"
               >
                 Browse the market
               </Button>
-              <Button type="button" variant="outline" onClick={() => { setEntryAccountId(null); setCartOpen(false); setIsCheckoutOpen(true) }}
+              <Button type="button" variant="outline" onClick={() => { setEntryAccountId(null); setIsCheckoutOpen(true) }}
                 className="mt-3 rounded-lg">Recover an existing checkout</Button>
             </div>
           ) : (
             <>
-              <div className="d-body">
-                <div className="space-y-4 py-4 pb-6">
+              <div className="cart-columns"><div className="cart-vendors">
+                <div className="space-y-5">
                   {groups.map(group => {
                     const subtotal = calculateCartTotal(group.lines)
                     const estimate = estimateCartTotal(group.lines)
@@ -341,7 +321,7 @@ export function CartSidebar({
                             </div>
                             <button
                               type="button"
-                              onClick={() => { void removeItem(item.cartLineId) }}
+                              onClick={() => { void handleRemove(item.cartLineId) }}
                               className="text-red-400 transition-colors hover:text-red-600"
                               aria-label={`Remove ${item.product.name}`}
                             >
@@ -397,7 +377,7 @@ export function CartSidebar({
                 </div>
               </div>
 
-              <div className="d-foot space-y-3">
+              <aside className="cart-summary" aria-label="Order summary"><h2>Order summary</h2><div className="space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-sm text-zinc-500">Subtotal</span>
                   <span className="text-lg font-bold text-zinc-900">
@@ -456,24 +436,24 @@ export function CartSidebar({
                     <>Proceed to checkout <ArrowRight size={18} aria-hidden="true" /></>
                   )}
                 </Button>
-                <Button type="button" variant="outline" onClick={() => { setEntryAccountId(null); setCartOpen(false); setIsCheckoutOpen(true) }}
+                <Button type="button" variant="outline" onClick={() => { setEntryAccountId(null); setIsCheckoutOpen(true) }}
                   className="w-full rounded-lg">Recover an existing checkout</Button>
                 <Button
                   type="button"
                   variant="ghost"
-                  onClick={() => setCartOpen(false)}
+                  onClick={() => window.location.assign("/products")}
                   className="w-full rounded-lg text-zinc-600 hover:text-zinc-900"
                 >
                   Continue Shopping
                 </Button>
-              </div>
+              </div></aside></div>
             </>
           )}
-        </SheetContent>
-      </Sheet>
+        </div>
+      </main>
 
       <CheckoutModal
-        onBackToBasket={() => setCartOpen(true)}
+        onBackToBasket={() => { /* The basket remains mounted beneath checkout. */ }}
         fontClassName={fontClassName}
         open={isCheckoutOpen}
         onOpenChange={setIsCheckoutOpen}

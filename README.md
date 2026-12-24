@@ -1,6 +1,6 @@
 # Marketa Storefront
 
-Marketa is a premium multi-vendor marketplace storefront for Nigerian vendors. It lists active products from Supabase, lets shoppers filter categories, manage a persisted cart, and submit checkout payloads to a Supabase Edge Function.
+Marketa is a premium multi-vendor marketplace storefront for Nigerian vendors. It lists active products from Supabase, lets shoppers filter categories, review a persisted multi-vendor basket at `/cart`, and submit checkout payloads to a Supabase Edge Function.
 
 ## Tech Stack
 

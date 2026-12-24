@@ -627,7 +627,7 @@ export function CheckoutModal({
       const account = await verifyAccount(captured.account_id, epoch)
       if (!account.ok) {
         if (currentAction(epoch, captured.account_id) && account.reason === "login") { handleOpenChange(false); window.location.assign("/account/login?checkout=1"); return }
-        if (currentAction(epoch, captured.account_id) && account.reason === "profile") { handleOpenChange(false); window.location.assign("/account/profile?setup=1"); return }
+        if (currentAction(epoch, captured.account_id) && account.reason === "profile") { handleOpenChange(false); window.location.assign("/account/profile?setup=1&checkout=1"); return }
         throw Error("Account verification changed. Review the amount and press Pay again.")
       }
       if (!snapshotStillCurrent(captured, epoch)) throw Error("Checkout changed. Review the amount and press Pay again.")

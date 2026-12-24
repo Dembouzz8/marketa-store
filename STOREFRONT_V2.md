@@ -1044,6 +1044,12 @@ checkout and customer purchasing were disabled.
 - Saved-address selection during checkout
 - Confirmed-payment cart finalization
 
+The storefront basket is a dedicated `/cart` page. It groups existing cart
+lines by public seller display metadata, shows exact item and seller subtotals,
+and launches the existing reviewed checkout modal. The basket icon links to
+`/cart`; cart persistence, variant identity, reconciliation, and one-order
+checkout authority remain in the established cart and payment modules.
+
 Deferred Phase 4 enhancements:
 
 - Customer order detail at `/account/orders/[id]`

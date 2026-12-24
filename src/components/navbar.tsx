@@ -6,7 +6,7 @@ import { ArrowRight, Search, ShoppingBag, Store, Tag, UserRound, X } from "lucid
 import { type FormEvent, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 
 import { createSupabaseBrowserClient } from "@/lib/supabase-browser"
-import { getCartHydrationSnapshot, getServerCartHydrationSnapshot, subscribeToCartHydration, useCartVisibilityStore, useCartStore } from "@/lib/store"
+import { getCartHydrationSnapshot, getServerCartHydrationSnapshot, subscribeToCartHydration, useCartStore } from "@/lib/store"
 
 const secondaryLinks = [
   { href: "/products", label: "Products" },
@@ -29,7 +29,6 @@ export function Navbar() {
   const searchInputRef = useRef<HTMLInputElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const totalItems = useCartStore((state) => state.totalItems())
-  const setCartOpen = useCartVisibilityStore((state) => state.setCartOpen)
   const hasHydratedCart = useSyncExternalStore(subscribeToCartHydration, getCartHydrationSnapshot, getServerCartHydrationSnapshot)
 
   useEffect(() => {
@@ -106,7 +105,7 @@ export function Navbar() {
             <Link href="/vendor/login" onClick={() => setAccountOpen(false)}>Vendor login<ArrowRight size={16} /></Link>
           </div>}
         </div>
-        <button type="button" className="muse-nav-icon muse-basket-button" aria-label="Open basket" onClick={() => setCartOpen(true)}><ShoppingBag size={21} />{hasHydratedCart && totalItems > 0 && <span>{totalItems}</span>}</button>
+        <Link href="/cart" className="muse-nav-icon muse-basket-button" aria-label="View basket" aria-current={pathname === "/cart" ? "page" : undefined}><ShoppingBag size={21} />{hasHydratedCart && totalItems > 0 && <span>{totalItems}</span>}</Link>
       </div>
     </header>
   )

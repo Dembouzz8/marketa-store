@@ -16,6 +16,7 @@ type ProfileFormProps = {
   initialFullName: string
   initialPhone: string
   isSetupMode: boolean
+  isCheckoutFlow: boolean
 }
 
 const inputClassName =
@@ -25,6 +26,7 @@ export function ProfileForm({
   initialFullName,
   initialPhone,
   isSetupMode,
+  isCheckoutFlow,
 }: ProfileFormProps) {
   const [fullName, setFullName] = useState(initialFullName)
   const [phone, setPhone] = useState(initialPhone)
@@ -47,7 +49,7 @@ export function ProfileForm({
         setPhone(nextResult.values.phone)
 
         if (isSetupMode) {
-          window.location.assign("/")
+          window.location.assign(isCheckoutFlow ? "/cart" : "/")
           return
         }
       }

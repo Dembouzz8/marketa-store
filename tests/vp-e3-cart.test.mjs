@@ -766,18 +766,14 @@ test("public reader rejects contradictory rows and never substitutes a replaceme
   assert.equal(result.get(item.cartLineId).status, "retry")
 })
 
-test("actual cart sidebar renders exact money and an inline automatic price notice", async () => {
+test("actual basket page renders exact money and an inline automatic price notice", async () => {
   const { store } = await storeWithMemory()
   store.getState().addItem(snapshot(ordinary(), 2))
   await store.getState().refreshPrices(observation(140025))
   const jsx = (type, props) => ({ type, props: props ?? {} })
-  const components = { Sheet: "sheet", SheetContent: "sheet-content",
-    SheetDescription: "sheet-description", SheetHeader: "sheet-header",
-    SheetTitle: "sheet-title" }
   const runtimeStore = {
     ...cart,
     useCartStore: (selector) => selector(store.getState()),
-    useCartVisibilityStore: (selector) => selector({ isCartOpen: true, setCartOpen() {} }),
     getCartHydrationSnapshot: () => true,
     getServerCartHydrationSnapshot: () => false,
     getCartPersistenceSnapshot: () => ({ status: "healthy" }),
@@ -785,26 +781,26 @@ test("actual cart sidebar renders exact money and an inline automatic price noti
     subscribeToCartHydration: () => () => {},
     subscribeToCartPersistence: () => () => {},
   }
-  const sidebar = load("src/components/cart-sidebar.tsx", {
+  const basket = load("src/components/basket-page.tsx", {
     react: { useState: (value) => [value, () => {}], useMemo: (fn) => fn(),
       useSyncExternalStore: (_subscribe, getSnapshot) => getSnapshot(), useEffect() {} },
     "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "fragment" },
     "lucide-react": { Loader2: "icon", Minus: "icon", Plus: "icon",
-      ShoppingBag: "icon", Trash2: "icon", X: "icon" },
+      ShoppingBag: "icon", Trash2: "icon", Store: "icon", ChevronRight: "icon", ArrowRight: "icon" },
+    "next/link": { default: "link" },
     "@/components/checkout-modal": { CheckoutModal: "checkout-modal" },
     "@/components/basket-vendors": { useBasketVendors: () => ({}) },
     "@/lib/basket-presentation": load("src/lib/basket-presentation.ts"),
     "@/components/product-image": { ProductImage: "product-image" },
     "@/components/ui/button": { Button: "button" },
     "@/components/ui/separator": { Separator: "separator" },
-    "@/components/ui/sheet": components,
     "@/lib/supabase-browser": { createSupabaseBrowserClient: () => ({}) },
     "@/lib/checkout-separation": separation,
     "@/lib/public-pricing": pricing,
     "@/lib/store": runtimeStore,
     "@/lib/utils": { getProductImage: () => "/placeholder" },
   })
-  const tree = sidebar.CartSidebar({ variantCheckoutEnabled: false })
+  const tree = basket.BasketPage({ variantCheckoutEnabled: false })
   function textContent(node) {
     if (Array.isArray(node)) return node.map(textContent).join("")
     if (typeof node === "string" || typeof node === "number") return String(node)
