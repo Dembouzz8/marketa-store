@@ -1,6 +1,6 @@
-import { CustomerAccountNavigation } from "@/components/customer-account-navigation"
+import { CustomerAccountShell } from "@/components/customer-account-shell"
+import { MuseAwning } from "@/components/muse-awning"
 import Link from "next/link"
-import { MapPin } from "lucide-react"
 import { redirect } from "next/navigation"
 
 import { createSupabaseServerClient } from "@/lib/supabase-server"
@@ -25,7 +25,7 @@ export default async function CustomerAddressesPage() {
     error: userError,
   } = await supabase.auth.getUser()
 
-  if (userError || !user) redirect("/account/login")
+  if (userError || !user) redirect("/account/login?next=%2Faccount%2Faddresses")
 
   const { data, error } = await supabase
     .from("customer_addresses")
@@ -38,22 +38,9 @@ export default async function CustomerAddressesPage() {
     .order("id", { ascending: true })
 
   return (
-    <main className="rd4 rd4-account bg-zinc-50 px-4 py-10 sm:px-6 sm:py-16">
-      <CustomerAccountNavigation current="addresses" />
-      <div className="mx-auto w-full max-w-5xl">
-        <div className="flex items-start gap-4">
-          <span className="flex size-14 shrink-0 items-center justify-center rounded-2xl bg-amber-100 text-amber-700">
-            <MapPin className="size-7" aria-hidden="true" />
-          </span>
-          <div>
-            <h1 className="text-3xl font-semibold tracking-tight text-zinc-900">
-              Saved Addresses
-            </h1>
-            <p className="mt-2 text-sm leading-6 text-zinc-600">
-              Manage delivery addresses for faster checkout.
-            </p>
-          </div>
-        </div>
+    <CustomerAccountShell current="addresses">
+      <div>
+        <header className="rd41-page-head"><MuseAwning /><h1>Saved <em>addresses.</em></h1><p>Keep your delivery details ready for checkout, and choose the address you use most.</p></header>
 
         {error ? (
           <section className="mt-8 rounded-2xl border border-red-200 bg-white p-6 text-center shadow-sm sm:p-8">
@@ -75,6 +62,6 @@ export default async function CustomerAddressesPage() {
           <AddressManager addresses={(data ?? []) as CustomerAddressRow[]} />
         )}
       </div>
-    </main>
+    </CustomerAccountShell>
   )
 }

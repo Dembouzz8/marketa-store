@@ -17,6 +17,7 @@ import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog"
 import { NIGERIAN_STATES } from "@/lib/nigerian-states"
 
 import {
@@ -70,10 +71,11 @@ export function AddressManager({ addresses }: AddressManagerProps) {
   const [isPending, startTransition] = useTransition()
   const resultRef = useRef<HTMLDivElement>(null)
 
-  const resetForm = () => {
+  const resetForm = (clearResult = true) => {
     setValues(EMPTY_FORM)
     setEditingId(null)
     setIsFormOpen(false)
+    if (clearResult) setResult(null)
   }
 
   const focusResult = () => {
@@ -118,7 +120,7 @@ export function AddressManager({ addresses }: AddressManagerProps) {
       setPendingAction(null)
 
       if (nextResult.status === "success") {
-        resetForm()
+        resetForm(false)
         router.refresh()
       }
 
@@ -197,18 +199,21 @@ export function AddressManager({ addresses }: AddressManagerProps) {
         </div>
       )}
 
-      {isFormOpen && (
+      <Dialog open={isFormOpen} onOpenChange={(open) => { if (!open && !isPending) resetForm() }}><DialogContent className="rd41-address-modal" overlayClassName="rd41-signout-overlay" showCloseButton={false}>
         <AddressForm
+          isFirstAddress={addresses.length === 0}
           editingId={editingId}
           values={values}
           result={result}
           isPending={isPending}
           pendingAction={pendingAction}
           onSubmit={handleFormSubmit}
-          onCancel={resetForm}
+          onCancel={() => resetForm()}
           onChange={updateValue}
         />
-      )}
+      </DialogContent></Dialog>
+
+      <Dialog open={Boolean(deleteId)} onOpenChange={(open) => { if (!open && !isPending) setDeleteId(null) }}><DialogContent className="rd41-signout-modal" overlayClassName="rd41-signout-overlay"><div className="rd41-modal-head"><span className="rd41-modal-symbol rd41-delete-symbol"><Trash2 size={22} /></span><DialogTitle>Delete saved address?</DialogTitle><DialogDescription>This address will be removed from your account. This cannot be undone.{addresses.find((address) => address.id === deleteId)?.is_default && " No replacement default will be selected automatically."}</DialogDescription></div><div className="rd41-modal-actions"><button type="button" className="rd41-secondary-button" onClick={() => setDeleteId(null)} disabled={isPending}>Keep address</button><button type="button" className="rd41-delete-button" onClick={() => { if (deleteId) runAddressAction("delete", deleteId) }} disabled={isPending}>{pendingAction?.startsWith("delete:") ? "Deleting..." : "Delete address"}</button></div></DialogContent></Dialog>
 
       {addresses.length === 0 && !isFormOpen ? (
         <section className="rounded-2xl border border-dashed border-zinc-300 bg-white px-6 py-14 text-center shadow-sm">
@@ -231,15 +236,16 @@ export function AddressManager({ addresses }: AddressManagerProps) {
           </Button>
         </section>
       ) : addresses.length > 0 ? (
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="rd41-address-grid">
           {addresses.map((address) => (
             <article
               key={address.id}
-              className={`rounded-2xl border bg-white p-5 shadow-sm ${
-                address.is_default ? "border-amber-300" : "border-zinc-200"
-              }`}
+              className={`rd41-address-card ${address.is_default ? "rd41-address-default" : ""}`}
             >
               <div className="flex items-start justify-between gap-4">
+                <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-500">
+                  <MapPin className="size-5" aria-hidden="true" />
+                </span>
                 <div className="min-w-0">
                   <h2 className="break-words text-lg font-semibold text-zinc-900">
                     {address.label}
@@ -251,9 +257,6 @@ export function AddressManager({ addresses }: AddressManagerProps) {
                     </Badge>
                   )}
                 </div>
-                <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-zinc-100 text-zinc-500">
-                  <MapPin className="size-5" aria-hidden="true" />
-                </span>
               </div>
 
               <address className="mt-4 break-words text-sm not-italic leading-6 text-zinc-600">
@@ -263,50 +266,6 @@ export function AddressManager({ addresses }: AddressManagerProps) {
                 </span>
               </address>
 
-              {deleteId === address.id ? (
-                <div
-                  role="group"
-                  aria-label={`Confirm deletion of ${address.label}`}
-                  className="mt-5 rounded-xl border border-red-200 bg-red-50 p-4"
-                >
-                  <p className="text-sm font-medium text-red-800">
-                    Delete this saved address? This cannot be undone.
-                  </p>
-                  {address.is_default && (
-                    <p className="mt-1 text-xs leading-5 text-red-700">
-                      No replacement default will be selected automatically.
-                    </p>
-                  )}
-                  <div className="mt-3 flex flex-wrap gap-2">
-                    <Button
-                      type="button"
-                      variant="destructive"
-                      disabled={isPending}
-                      onClick={() => runAddressAction("delete", address.id)}
-                      className="min-h-10 gap-2 px-4"
-                    >
-                      {pendingAction === `delete:${address.id}` && (
-                        <Loader2
-                          className="size-4 animate-spin"
-                          aria-hidden="true"
-                        />
-                      )}
-                      {pendingAction === `delete:${address.id}`
-                        ? "Deleting..."
-                        : "Confirm delete"}
-                    </Button>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={isPending}
-                      onClick={() => setDeleteId(null)}
-                      className="min-h-10 px-4"
-                    >
-                      Cancel
-                    </Button>
-                  </div>
-                </div>
-              ) : (
                 <div className="mt-5 flex flex-wrap gap-2 border-t border-zinc-100 pt-4">
                   <Button
                     type="button"
@@ -355,7 +314,6 @@ export function AddressManager({ addresses }: AddressManagerProps) {
                     </Button>
                   )}
                 </div>
-              )}
             </article>
           ))}
         </div>
@@ -365,6 +323,7 @@ export function AddressManager({ addresses }: AddressManagerProps) {
 }
 
 function AddressForm({
+  isFirstAddress,
   editingId,
   values,
   result,
@@ -374,6 +333,7 @@ function AddressForm({
   onCancel,
   onChange,
 }: {
+  isFirstAddress: boolean
   editingId: string | null
   values: FormValues
   result: AddressActionResult | null
@@ -390,18 +350,18 @@ function AddressForm({
     <form
       noValidate
       onSubmit={onSubmit}
-      className="rounded-2xl border border-zinc-200 bg-white p-5 shadow-sm sm:p-6"
+      className="rd41-address-form"
     >
-      <div className="flex items-start justify-between gap-4">
+      <div className="rd41-address-modal-head">
         <div>
-          <h2 className="text-xl font-semibold text-zinc-900">
+          <DialogTitle className="text-xl font-semibold text-white">
             {editingId ? "Edit address" : "Add address"}
-          </h2>
-          <p className="mt-1 text-sm text-zinc-500">
+          </DialogTitle>
+          <DialogDescription className="mt-1 text-sm text-green-100">
             {editingId
               ? "Update the delivery address details below."
-              : "Your first saved address becomes the default."}
-          </p>
+              : isFirstAddress ? "Your first saved address becomes the default." : "Save this address for your next checkout."}
+          </DialogDescription>
         </div>
         <Button
           type="button"
@@ -418,6 +378,7 @@ function AddressForm({
       {editingId && (
         <input type="hidden" name="address_id" value={editingId} />
       )}
+      {result?.status === "error" && <p className="rd41-data-error" role="alert">{result.message}</p>}
 
       <fieldset disabled={isPending} className="mt-6 grid gap-5 sm:grid-cols-2">
         <legend className="sr-only">Saved address details</legend>

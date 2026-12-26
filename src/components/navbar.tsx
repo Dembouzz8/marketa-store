@@ -2,20 +2,13 @@
 
 import Link from "next/link"
 import { usePathname, useRouter } from "next/navigation"
-import { ArrowRight, Search, ShoppingBag, Store, Tag, UserRound, X } from "lucide-react"
+import { ArrowRight, ChevronDown, Search, ShoppingBag, Store, Tag, UserRound, X } from "lucide-react"
 import { type FormEvent, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 
 import { createSupabaseBrowserClient } from "@/lib/supabase-browser"
+import { customerFirstName } from "@/lib/customer-name"
+import { CustomerSignOut } from "@/components/customer-sign-out"
 import { getCartHydrationSnapshot, getServerCartHydrationSnapshot, subscribeToCartHydration, useCartStore } from "@/lib/store"
-
-const secondaryLinks = [
-  { href: "/products", label: "Products" },
-  { href: "/#shop", label: "Today's market" },
-  { href: "/vendors", label: "The vendors" },
-  { href: "/#how", label: "How it works" },
-  { href: "/sell-with-us", label: "Sell on Marketa" },
-  { href: "/about", label: "About Marketa" },
-]
 
 export function Navbar() {
   const pathname = usePathname()
@@ -24,10 +17,12 @@ export function Navbar() {
   const [isScrolled, setIsScrolled] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [accountOpen, setAccountOpen] = useState(false)
-  const [signedIn, setSignedIn] = useState(false)
+  const [account, setAccount] = useState<{ phase: "loading" | "signed-in" | "signed-out"; firstName: string | null }>({ phase: "loading", firstName: null })
   const [searchTerm, setSearchTerm] = useState("")
   const searchInputRef = useRef<HTMLInputElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
+  const accountButtonRef = useRef<HTMLButtonElement>(null)
+  const identityEpoch = useRef(0)
   const totalItems = useCartStore((state) => state.totalItems())
   const hasHydratedCart = useSyncExternalStore(subscribeToCartHydration, getCartHydrationSnapshot, getServerCartHydrationSnapshot)
 
@@ -40,15 +35,35 @@ export function Navbar() {
 
   useEffect(() => {
     let active = true
-    void supabase.auth.getUser().then(({ data }) => {
-      if (active) setSignedIn(Boolean(data.user))
-    }).catch(() => {
-      if (active) setSignedIn(false)
+    const refreshIdentity = async () => {
+      const epoch = ++identityEpoch.current
+      setAccount({ phase: "loading", firstName: null })
+      try {
+        const { data: { user }, error } = await supabase.auth.getUser()
+        if (!active || epoch !== identityEpoch.current) return
+        if (error || !user) { setAccount({ phase: "signed-out", firstName: null }); return }
+        const { data: profile } = await supabase.from("customer_profiles").select("full_name").eq("user_id", user.id).maybeSingle()
+        if (!active || epoch !== identityEpoch.current) return
+        setAccount({ phase: "signed-in", firstName: customerFirstName(profile?.full_name) })
+      } catch {
+        if (active && epoch === identityEpoch.current) setAccount({ phase: "signed-out", firstName: null })
+      }
+    }
+    void refreshIdentity()
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+      if (event === "SIGNED_OUT") {
+        ++identityEpoch.current
+        setAccount({ phase: "signed-out", firstName: null })
+        setAccountOpen(false)
+      } else if (event === "SIGNED_IN" || event === "USER_UPDATED" || event === "INITIAL_SESSION") {
+        ++identityEpoch.current
+        setAccount({ phase: "loading", firstName: null })
+        window.setTimeout(() => { if (active) void refreshIdentity() }, 0)
+      }
     })
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      if (active) setSignedIn(Boolean(session?.user))
-    })
-    return () => { active = false; subscription.unsubscribe() }
+    const onProfileUpdate = () => { void refreshIdentity() }
+    window.addEventListener("marketa:profile-updated", onProfileUpdate)
+    return () => { active = false; subscription.unsubscribe(); window.removeEventListener("marketa:profile-updated", onProfileUpdate) }
   }, [supabase])
 
   useEffect(() => {
@@ -57,10 +72,11 @@ export function Navbar() {
 
   useEffect(() => {
     const closeOutside = (event: MouseEvent) => {
+      if ((event.target as Element).closest?.("[data-slot='dialog-content']")) return
       if (menuRef.current && !menuRef.current.contains(event.target as Node)) setAccountOpen(false)
     }
     const closeEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") { setAccountOpen(false); setSearchOpen(false) }
+      if (event.key === "Escape") { setAccountOpen(false); setSearchOpen(false); accountButtonRef.current?.focus() }
     }
     document.addEventListener("pointerdown", closeOutside)
     document.addEventListener("keydown", closeEscape)
@@ -89,20 +105,11 @@ export function Navbar() {
         </nav>
         <button type="button" className="muse-nav-icon muse-mobile-search" aria-label={searchOpen ? "Close search" : "Open search"} aria-expanded={searchOpen} aria-controls="muse-header-search" onClick={() => setSearchOpen((value) => !value)}>{searchOpen ? <X size={20} /> : <Search size={20} />}</button>
         <div className="muse-account-wrap" ref={menuRef}>
-          <button type="button" className="muse-account-button" aria-label="Account menu" aria-expanded={accountOpen} aria-controls="muse-account-menu" onClick={() => setAccountOpen((value) => !value)}>
-            <UserRound size={21} /><span><small>{signedIn ? "Hello, account" : "Hello, sign in"}</small>Account</span>
+          <button ref={accountButtonRef} type="button" className="muse-account-button" aria-label={account.phase === "signed-in" && account.firstName ? `Account menu, Hi, ${account.firstName}` : "Account menu"} aria-expanded={accountOpen} aria-controls="muse-account-menu" onClick={() => setAccountOpen((value) => !value)}>
+            <UserRound size={21} /><span className="muse-account-greeting">{account.phase === "signed-in" && account.firstName ? `Hi, ${account.firstName}` : "My account"}</span><ChevronDown size={15} aria-hidden="true" />
           </button>
           {accountOpen && <div id="muse-account-menu" className="muse-account-menu">
-            <div className="muse-account-menu-head"><b>Your Marketa account</b><small>{signedIn ? "Orders and checkout in one place." : "Sign in for orders and checkout."}</small></div>
-            {(signedIn ? [
-              { href: "/account", label: "Your account" }, { href: "/account/orders", label: "Your orders" },
-              { href: "/account/profile", label: "Profile" }, { href: "/account/addresses", label: "Saved addresses" },
-            ] : [
-              { href: "/account/login", label: "Sign in" }, { href: "/account/register", label: "Create account" },
-            ]).map((item) => <Link key={item.href} href={item.href} onClick={() => setAccountOpen(false)}>{item.label}<ArrowRight size={16} /></Link>)}
-            <div className="muse-account-menu-divider" />
-            {secondaryLinks.map((item) => <Link key={item.label} href={item.href} onClick={() => setAccountOpen(false)}>{item.label}<ArrowRight size={16} /></Link>)}
-            <Link href="/vendor/login" onClick={() => setAccountOpen(false)}>Vendor login<ArrowRight size={16} /></Link>
+            {account.phase === "signed-in" ? <><Link href="/account" onClick={() => setAccountOpen(false)}>Your account<ArrowRight size={16} /></Link><CustomerSignOut className="muse-account-signout" /></> : account.phase === "signed-out" ? <><Link className="muse-account-primary" href="/account/login" onClick={() => setAccountOpen(false)}>Sign in<ArrowRight size={16} /></Link><Link href="/account/register" onClick={() => setAccountOpen(false)}>Create account<ArrowRight size={16} /></Link></> : <span className="muse-account-loading" role="status">Checking account...</span>}
           </div>}
         </div>
         <Link href="/cart" className="muse-nav-icon muse-basket-button" aria-label="View basket" aria-current={pathname === "/cart" ? "page" : undefined}><ShoppingBag size={21} />{hasHydratedCart && totalItems > 0 && <span>{totalItems}</span>}</Link>

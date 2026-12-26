@@ -1,132 +1,69 @@
-import { CustomerAccountNavigation } from "@/components/customer-account-navigation"
 import Link from "next/link"
-import {
-  ArrowRight,
-  ClipboardList,
-  LogOut,
-  MapPin,
-  UserRound,
-} from "lucide-react"
+import Image from "next/image"
+import { ArrowRight, BadgeCheck, Clock3, MapPin, Package, ShoppingBag, UserRound } from "lucide-react"
 import { redirect } from "next/navigation"
-
-import { Button } from "@/components/ui/button"
+import { CustomerAccountShell } from "@/components/customer-account-shell"
+import { MuseAwning } from "@/components/muse-awning"
+import { customerFirstName } from "@/lib/customer-name"
+import { getCustomerOrderHistory, type CustomerOrder } from "@/lib/order-data-server"
+import { formatNairaFromKobo, resolveStoredOrderTotalKobo } from "@/lib/order-item-snapshot"
 import { createSupabaseServerClient } from "@/lib/supabase-server"
 
-import { signOutCustomer } from "./actions"
+const dateFormatter = new Intl.DateTimeFormat("en-NG", { day: "numeric", month: "short", year: "numeric", timeZone: "Africa/Lagos" })
+
+function RecentOrderCard({ order, previews }: { order: CustomerOrder; previews: Map<string, { name: string; images: string[] | null }> }) {
+  return <article className="rd41-recent-order" key={order.id}><div><b>Order {order.id.slice(0, 8).toUpperCase()}</b><p>{order.created_at ? dateFormatter.format(new Date(order.created_at)) : "Date unavailable"} · {order.order_items.reduce((total, item) => total + item.quantity, 0)} items</p><div className="rd41-thumbs" aria-hidden="true">{order.order_items.slice(0, 4).map((item) => { const product = item.product_id ? previews.get(item.product_id) : null; const image = product?.images?.[0]; return image ? <Image key={item.id} src={image} alt="" width={44} height={44} /> : <span key={item.id}><Package size={19} /></span> })}</div></div><div><span className="rd41-status" data-status={order.status.toLowerCase()}>{order.status}</span><b>{formatNairaFromKobo(resolveStoredOrderTotalKobo(order)) ?? "Total unavailable"}</b></div></article>
+}
+
+async function allCustomerOrders(): Promise<CustomerOrder[] | null> {
+  const first = await getCustomerOrderHistory({ page: 1, pageSize: 100 })
+  if (!first.ok) return null
+  const orders = [...first.data.orders]
+  const pages = Math.ceil(first.data.totalOrders / 100)
+  for (let page = 2; page <= pages; page++) {
+    const result = await getCustomerOrderHistory({ page, pageSize: 100 })
+    if (!result.ok) return null
+    orders.push(...result.data.orders)
+  }
+  return orders
+}
 
 export default async function CustomerAccountPage() {
   const supabase = await createSupabaseServerClient()
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  const { data: { user }, error: authError } = await supabase.auth.getUser()
+  if (authError || !user) redirect("/account/login?next=%2Faccount")
+  const [profileResult, addressResult, orders] = await Promise.all([
+    supabase.from("customer_profiles").select("full_name, phone").eq("user_id", user.id).maybeSingle(),
+    supabase.from("customer_addresses").select("id, label, address, city, state, is_default").eq("user_id", user.id).order("is_default", { ascending: false }).order("created_at", { ascending: false }),
+    allCustomerOrders(),
+  ])
+  const fullName = profileResult.data?.full_name?.trim() || "Marketa customer"
+  const firstName = customerFirstName(profileResult.data?.full_name)
+  const addresses = addressResult.error ? null : addressResult.data ?? []
+  const defaultAddress = addresses?.find((address) => address.is_default)
+  const recentOrders = orders?.slice(0, 3) ?? []
+  const recentProductIds = [...new Set(recentOrders.flatMap((order) => order.order_items.map((item) => item.product_id).filter((id): id is string => Boolean(id))))]
+  const recentPreviews = new Map<string, { name: string; images: string[] | null }>()
+  if (recentProductIds.length) {
+    const { data: products } = await supabase.from("products").select("id, name, images").in("id", recentProductIds).eq("is_active", true)
+    for (const product of products ?? []) recentPreviews.set(product.id, { name: product.name, images: product.images })
+  }
+  const profileComplete = Boolean(profileResult.data?.full_name?.trim() && profileResult.data?.phone?.trim())
 
-  if (!user) redirect("/account/login")
-
-  return (
-    <main className="rd4 rd4-account bg-zinc-50 px-4 py-12 sm:px-6 sm:py-16">
-      <CustomerAccountNavigation current="overview" />
-      <section className="mx-auto w-full max-w-2xl rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm sm:p-8">
-        <span className="flex size-14 items-center justify-center rounded-2xl bg-amber-100 text-amber-700">
-          <UserRound className="size-7" aria-hidden="true" />
-        </span>
-        <h1 className="mt-5 text-3xl font-semibold tracking-tight text-zinc-900">
-          Customer Account
-        </h1>
-        <p className="mt-2 text-sm leading-6 text-zinc-600">
-          You are signed in to Marketa.
-        </p>
-
-        <div className="mt-8 rounded-xl border border-zinc-200 bg-zinc-50 p-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
-            Email
-          </p>
-          <p className="mt-1 break-words text-base font-medium text-zinc-900">
-            {user.email ?? "Email unavailable"}
-          </p>
-        </div>
-
-        <div className="mt-6 space-y-3">
-          <Link
-            href="/account/profile"
-            className="flex items-center justify-between gap-4 rounded-xl border border-zinc-200 bg-white p-4 transition-colors hover:border-amber-400 hover:bg-amber-50/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2"
-          >
-            <span className="flex min-w-0 items-center gap-3">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-zinc-100 text-zinc-700">
-                <UserRound className="size-5" aria-hidden="true" />
-              </span>
-              <span>
-                <span className="block font-semibold text-zinc-900">
-                  Profile
-                </span>
-                <span className="mt-0.5 block text-sm text-zinc-500">
-                  Add or update your name and phone number.
-                </span>
-              </span>
-            </span>
-            <ArrowRight
-              className="size-5 shrink-0 text-zinc-400"
-              aria-hidden="true"
-            />
-          </Link>
-
-          <Link
-            href="/account/orders"
-            className="flex items-center justify-between gap-4 rounded-xl border border-zinc-200 bg-white p-4 transition-colors hover:border-amber-400 hover:bg-amber-50/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2"
-          >
-            <span className="flex min-w-0 items-center gap-3">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-zinc-100 text-zinc-700">
-                <ClipboardList className="size-5" aria-hidden="true" />
-              </span>
-              <span>
-                <span className="block font-semibold text-zinc-900">
-                  Order History
-                </span>
-                <span className="mt-0.5 block text-sm text-zinc-500">
-                  Review purchases made with your account.
-                </span>
-              </span>
-            </span>
-            <ArrowRight
-              className="size-5 shrink-0 text-zinc-400"
-              aria-hidden="true"
-            />
-          </Link>
-
-          <Link
-            href="/account/addresses"
-            className="flex items-center justify-between gap-4 rounded-xl border border-zinc-200 bg-white p-4 transition-colors hover:border-amber-400 hover:bg-amber-50/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500 focus-visible:ring-offset-2"
-          >
-            <span className="flex min-w-0 items-center gap-3">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-zinc-100 text-zinc-700">
-                <MapPin className="size-5" aria-hidden="true" />
-              </span>
-              <span>
-                <span className="block font-semibold text-zinc-900">
-                  Saved Addresses
-                </span>
-                <span className="mt-0.5 block text-sm text-zinc-500">
-                  Add and manage your delivery addresses.
-                </span>
-              </span>
-            </span>
-            <ArrowRight
-              className="size-5 shrink-0 text-zinc-400"
-              aria-hidden="true"
-            />
-          </Link>
-        </div>
-
-        <form action={signOutCustomer} className="mt-6">
-          <Button
-            type="submit"
-            variant="outline"
-            className="h-11 gap-2 border-zinc-300 px-5 font-semibold text-zinc-900 hover:border-zinc-500"
-          >
-            <LogOut className="size-4" aria-hidden="true" />
-            Sign out
-          </Button>
-        </form>
-      </section>
-    </main>
-  )
+  return <CustomerAccountShell current="overview">
+    <header className="rd41-page-head"><MuseAwning /><h1>{firstName ? <>Hello, <em>{firstName}.</em></> : "Your account"}</h1><p>You are signed in as {user.email}. Your orders, saved addresses and profile live here, ready for your next trip to the market.</p></header>
+    <div className="rd41-stats">
+      <Link href="/account/orders" className="rd41-stat"><span className="rd41-stat-icon"><Package size={21} /></span><b>{orders ? orders.length : "—"}</b><span>Orders placed</span></Link>
+      <Link href="/account/orders?status=pending" className="rd41-stat rd41-stat-amber"><span className="rd41-stat-icon"><Clock3 size={21} /></span><b>{orders ? orders.filter((order) => order.status.toLowerCase() === "pending").length : "—"}</b><span>Pending payment</span></Link>
+      <Link href="/account/addresses" className="rd41-stat"><span className="rd41-stat-icon"><MapPin size={21} /></span><b>{addresses ? addresses.length : "—"}</b><span>Saved addresses</span></Link>
+    </div>
+    {(!orders || !addresses || profileResult.error) && <p className="rd41-data-error" role="alert">Some account details are unavailable right now. Try refreshing this page.</p>}
+    <div className="rd41-profile-note"><span className="rd41-note-icon">{profileComplete ? <BadgeCheck size={21} /> : <UserRound size={21} />}</span><div><b>{profileComplete ? "Your profile is complete" : "Finish your profile"}</b><p>{profileComplete ? <>Your contact details are ready for checkout. <Link href="/account/profile">Review your profile</Link></> : <>Add your full name and phone number before checkout. <Link href="/account/profile">Complete your profile</Link></>}</p></div></div>
+    <div className="rd41-section-head"><h2>Recent orders</h2><Link href="/account/orders">All orders <ArrowRight size={17} /></Link></div>
+    {recentOrders.length ? <div className="rd41-recent-orders">{recentOrders.map((order) => <RecentOrderCard order={order} previews={recentPreviews} key={order.id} />)}</div> : <div className="rd41-empty"><MuseAwning /><h3>No orders yet</h3><p>Fill your basket from any vendor, check out once, and your order will show up here with its status.</p><Link href="/products" className="rd41-primary-button">Browse the market</Link></div>}
+    <div className="rd41-section-head"><h2>Default delivery address</h2><Link href="/account/addresses">Manage addresses <ArrowRight size={17} /></Link></div>
+    <div className="rd41-address-preview"><span className="rd41-stat-icon"><MapPin size={21} /></span><div>{defaultAddress ? <><b>{defaultAddress.label}</b><span className="rd41-default-pill">Default</span><p>{fullName}<br />{defaultAddress.address}<br />{defaultAddress.city}, {defaultAddress.state}</p></> : <><b>No saved address yet</b><p>Add one and checkout gets quicker, with your address ready before you pay.</p></>}</div></div>
+    <div className="rd41-section-head"><h2>Your account</h2></div>
+    <div className="rd41-shortcuts">{[["/account/profile", "Profile", "Update your name and phone number.", UserRound], ["/account/orders", "Order history", "Review your previous orders and totals.", Package], ["/account/addresses", "Saved addresses", "Manage your delivery addresses for checkout.", MapPin], ["/products", "Continue shopping", "Back to the market, without entering a single bus.", ShoppingBag]].map(([href, label, description, Icon]) => { const IconComponent = Icon as typeof UserRound; return <Link className="rd41-shortcut" href={href as string} key={href as string}><span className="rd41-stat-icon"><IconComponent size={22} /></span><span><b>{label as string}</b><small>{description as string}</small></span><ArrowRight size={18} /></Link> })}</div>
+  </CustomerAccountShell>
 }

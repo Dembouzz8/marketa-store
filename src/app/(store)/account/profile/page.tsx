@@ -1,6 +1,7 @@
-import { CustomerAccountNavigation } from "@/components/customer-account-navigation"
+import { CustomerAccountShell } from "@/components/customer-account-shell"
+import { MuseAwning } from "@/components/muse-awning"
 import Link from "next/link"
-import { ArrowLeft, UserRound } from "lucide-react"
+import { ArrowLeft } from "lucide-react"
 import { redirect } from "next/navigation"
 
 import { createSupabaseServerClient } from "@/lib/supabase-server"
@@ -24,7 +25,7 @@ export default async function CustomerProfilePage({
     error: userError,
   } = await supabase.auth.getUser()
 
-  if (userError || !user) redirect("/account/login")
+  if (userError || !user) redirect("/account/login?next=%2Faccount%2Fprofile")
 
   const { data, error } = isSetupMode
     ? await initializeRegistrationProfile(supabase, user)
@@ -37,9 +38,8 @@ export default async function CustomerProfilePage({
   }
 
   return (
-    <main className="rd4 rd4-account bg-zinc-50 px-4 py-12 sm:px-6 sm:py-16">
-      <CustomerAccountNavigation current="profile" />
-      <section className="mx-auto w-full max-w-2xl rounded-2xl border border-zinc-200 bg-white p-6 shadow-sm sm:p-8">
+    <CustomerAccountShell current="profile">
+      <section className="rd41-profile-content">
         {isSetupMode ? (
           <Link
             href="/"
@@ -50,29 +50,16 @@ export default async function CustomerProfilePage({
           </Link>
         ) : null}
 
-        <span className={`${isSetupMode ? "mt-6 " : ""}flex size-14 items-center justify-center rounded-2xl bg-amber-100 text-amber-700`}>
-          <UserRound className="size-7" aria-hidden="true" />
-        </span>
-        <h1 className="mt-5 text-3xl font-semibold tracking-tight text-zinc-900">
-          {isSetupMode ? "Complete your account" : "Customer Profile"}
+        <header className="rd41-page-head"><MuseAwning /><h1>
+          {isSetupMode ? "Complete your account" : <>Your <em>profile.</em></>}
         </h1>
-        <p className="mt-2 text-sm leading-6 text-zinc-600">
+        <p>
           {isSetupMode
             ? "Add your name and phone number before continuing to checkout."
-            : "Keep your required name and phone number up to date."}
-        </p>
+            : "These details come with you to checkout, so vendors know who to ask for and where to call about delivery."}
+        </p></header>
 
-        <div className="mt-8 rounded-xl border border-zinc-200 bg-zinc-50 p-4">
-          <p className="text-xs font-semibold uppercase tracking-wide text-zinc-500">
-            Account email
-          </p>
-          <p className="mt-1 break-words text-base font-medium text-zinc-900">
-            {user.email ?? "Email unavailable"}
-          </p>
-          <p className="mt-1 text-xs text-zinc-500">
-            Email changes are not available here.
-          </p>
-        </div>
+        <div className="rd41-card"><h2>Profile details</h2><p className="rd41-card-sub">Your email is fixed to this account. Your name and phone number can be updated any time.</p>
 
         {error ? (
           <div
@@ -83,13 +70,14 @@ export default async function CustomerProfilePage({
           </div>
         ) : (
           <ProfileForm
+            email={user.email ?? ""}
             initialFullName={profile?.full_name ?? ""}
             initialPhone={profile?.phone ?? ""}
             isSetupMode={isSetupMode}
             isCheckoutFlow={isCheckoutFlow}
           />
-        )}
+        )}</div>
       </section>
-    </main>
+    </CustomerAccountShell>
   )
 }

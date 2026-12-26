@@ -215,14 +215,24 @@ identity is not accepted from browser form fields: email comes from the
 verified Auth user, while required full name and phone values come from the
 separate `public.customer_profiles` table.
 
+The customer account uses a shared responsive layout for overview, profile,
+orders and saved addresses. The navbar greeting and successful sign-in welcome
+derive the first name from the current authenticated customer's profile, with
+`My account` and a generic welcome when no usable name is present. The account
+dropdown contains only account/sign-out actions when signed in and sign-in/
+registration actions when signed out. Sign-in continuation keeps validated
+storefront, checkout and requested account destinations.
+
 Authenticated checkout sends a Bearer access token plus a checkout attempt,
 product IDs, selected variant IDs where applicable, quantities, reviewed unit
 prices, and a shipping-address snapshot.
 `handle-checkout` verifies the user and stores the verified Auth UUID in
 `orders.customer_id`; customer order history at `/account/orders` is filtered
 to that owner. Historical orders with `customer_id = NULL` remain unowned and
-are not claimed by email. The MVP order-history page is paginated and newest
-first; customer order detail at `/account/orders/[id]` is deferred.
+are not claimed by email. The account order-history page loads the authorized
+dataset in bounded pages and offers client-side search, status filters,
+pagination and expandable details from stored order-item snapshots. A separate
+customer order-detail route at `/account/orders/[id]` remains deferred.
 
 Customers manage saved addresses at `/account/addresses`, including create,
 edit, delete and default selection, with at most one default address. Checkout

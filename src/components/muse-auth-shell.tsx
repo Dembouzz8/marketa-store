@@ -1,5 +1,5 @@
 import Link from "next/link"
-import { Heart, Package, X, Zap } from "lucide-react"
+import { Package, X, Zap, UserRound } from "lucide-react"
 import { MuseAwning } from "@/components/muse-awning"
 import { MuseApplicationScene, MuseAuthScene } from "@/components/muse-auth-scene"
 
@@ -10,26 +10,26 @@ export function MuseAuthNavigation({ signup = false, showRegistration = true }: 
   </nav>
 }
 
-export function MuseAuthShell({ children, mode = "signin" }: {
-  children: React.ReactNode; mode?: "signin" | "signup" | "recovery" | "apply"
+export function MuseAuthShell({ children, mode = "signin", closeHref = "/" }: {
+  children: React.ReactNode; mode?: "signin" | "signup" | "recovery" | "apply"; closeHref?: string
 }) {
   const application = mode === "apply"
   const signup = mode === "signup"
   return <main className={`rd3 ${application ? "sell-apply" : signup ? "rd-auth-page rd31-signup" : "rd-auth-page"}`}>
     <div className="wrap"><div className="auth-card">
-      {!application && <Link href="/" className="auth-close" aria-label="Close and go to the home page"><X size={17} /></Link>}
+      {!application && <Link href={closeHref} className="auth-close" aria-label="Close and continue"><X size={17} /></Link>}
       <div className="auth-brand">
         {!application && <Link className="auth-home" href="/" aria-label="Marketa, back to the home page">marketa<i>.</i></Link>}
         <span className="awning"><MuseAwning light /></span>
         <h2>{application ? <>Your stall is <em>almost open.</em></> : signup ? <>One account. <em>Every market.</em></> : <>Welcome back to <em>the market.</em></>}</h2>
         <p className="ab-sub">{application ? "Tell us about your shop. We will review your application, run the vendor checks, and talk you through onboarding before anything goes live."
           : signup ? "Create your account once, then shop independent vendors across Nigeria with one basket."
-          : "Sign in and pick up right where you left off, from your basket to your wishlist."}</p>
+          : "Sign in and pick up right where you left off, from your basket to your orders."}</p>
         {application ? <ol className="apply-steps">
           {[["Apply", "Your store, your products, your details."], ["Vendor checks", "Identity and business details, checked before you list."], ["Onboarding", "Catalogue, commission and payout details, confirmed with you."]].map(([title, text], index) =>
             <li key={title}><div className="num">{index + 1}</div><div><b>{title}</b><span>{text}</span></div></li>)}
         </ol> : <ul className="auth-benefits">
-          {[[Package, "Your orders together", "See your orders and payment status in your account."], [Zap, "Check out faster", "Your details are ready, so one basket still means one payment."], signup ? [Heart, "Your account, ready", "Keep your contact details together for your next order."] : [Heart, "Keep your wishlist", "Saved pieces stay saved, ready for payday or the next occasion."]].map(([Icon, title, text]) => {
+          {[[Package, "Your orders together", "See your orders and payment status in your account."], [Zap, "Check out faster", "Your details are ready, so one basket still means one payment."], [UserRound, "Your account, ready", "Keep your contact details together for your next order."]].map(([Icon, title, text]) => {
             const BenefitIcon = Icon as typeof Package
             return <li key={String(title)}><div className="ab-ic"><BenefitIcon size={20} aria-hidden="true" /></div><div><b>{String(title)}</b><span>{String(text)}</span></div></li>
           })}

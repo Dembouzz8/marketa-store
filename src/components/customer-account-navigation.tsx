@@ -1,14 +1,18 @@
 import Link from "next/link"
 import { ClipboardList, MapPin, UserRound, LayoutDashboard } from "lucide-react"
+import { CustomerSignOut } from "@/components/customer-sign-out"
 
-export function CustomerAccountNavigation({ current }: { current: "overview" | "profile" | "addresses" | "orders" }) {
+export type AccountSection = "overview" | "profile" | "addresses" | "orders"
+
+export function CustomerAccountNavigation({ current, mobile = false }: { current: AccountSection; mobile?: boolean }) {
   const links = [
-    { key: "overview", href: "/account", label: "Your account", icon: LayoutDashboard },
-    { key: "profile", href: "/account/profile", label: "Personal information", icon: UserRound },
-    { key: "addresses", href: "/account/addresses", label: "Saved addresses", icon: MapPin },
-    { key: "orders", href: "/account/orders", label: "Your orders", icon: ClipboardList },
+    { key: "overview", href: "/account", label: "Overview", mobileLabel: "Overview", icon: LayoutDashboard },
+    { key: "profile", href: "/account/profile", label: "Profile", mobileLabel: "Profile", icon: UserRound },
+    { key: "orders", href: "/account/orders", label: "Orders", mobileLabel: "Orders", icon: ClipboardList },
+    { key: "addresses", href: "/account/addresses", label: "Addresses", mobileLabel: "Addresses", icon: MapPin },
   ] as const
-  return <nav className="rd4-account-nav" aria-label="Customer account">
-    {links.map(({ key, href, label, icon: Icon }) => <Link href={href} key={key} aria-current={current === key ? "page" : undefined}><Icon size={17} aria-hidden="true" />{label}</Link>)}
+  return <nav className={mobile ? "rd41-account-tabs" : "rd41-account-nav"} aria-label={mobile ? "Account sections on mobile" : "Account sections"}>
+    {links.map(({ key, href, label, mobileLabel, icon: Icon }) => <Link href={href} key={key} aria-current={current === key ? "page" : undefined}><Icon size={17} aria-hidden="true" />{mobile ? mobileLabel : label}</Link>)}
+    <CustomerSignOut className="rd41-account-signout" />
   </nav>
 }

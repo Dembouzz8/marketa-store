@@ -108,7 +108,7 @@ test("password guidance is local, neutral when empty, and rejects predictable st
 test("profile setup checks the verified user and persisted completeness; profile editing remains available", () => {
   const source = fs.readFileSync(new URL("../src/app/(store)/account/profile/page.tsx", import.meta.url), "utf8")
   assert.ok(source.indexOf("supabase.auth.getUser()") < source.indexOf("initializeRegistrationProfile(supabase, user)"))
-  assert.ok(source.includes('if (userError || !user) redirect("/account/login")'))
+  assert.ok(source.includes('if (userError || !user) redirect("/account/login?next=%2Faccount%2Fprofile")'))
   assert.ok(source.includes("isSetupMode && !error && profile"))
   assert.ok(source.includes("validateCustomerProfile(profile.full_name, profile.phone)"))
   assert.ok(source.includes("<ProfileForm"))
@@ -123,7 +123,7 @@ test("actual profile page skips only complete setup and preserves incomplete/err
     { setup: true, profile: null },
     { setup: true, profile: complete, error: { message: "unavailable" } },
     { setup: false, profile: complete },
-    { setup: true, profile: complete, authError: true, destination: "/account/login" },
+    { setup: true, profile: complete, authError: true, destination: "/account/login?next=%2Faccount%2Fprofile" },
   ]) {
     const loaded = { exports: {} }, redirects = [], calls = []
     const result = { data: scenario.profile, error: scenario.error ?? null }
@@ -131,11 +131,12 @@ test("actual profile page skips only complete setup and preserves incomplete/err
       from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => result }) }) }) }
     const mocks = {
       "react/jsx-runtime": { jsx: (type, props) => ({ type, props }), jsxs: (type, props) => ({ type, props }) },
-      "next/link": { default: "a" }, "lucide-react": { ArrowLeft: "icon", UserRound: "icon" },
+      "next/link": { default: "a" }, "lucide-react": { ArrowLeft: "icon" },
       "next/navigation": { redirect: destination => { redirects.push(destination); throw new Error("redirect") } },
       "@/lib/supabase-server": { createSupabaseServerClient: async () => client },
       "@/lib/initialize-registration-profile": { initializeRegistrationProfile: async (bound, account) => { assert.equal(bound, client); assert.equal(account, user); calls.push("initialize"); return result } },
-      "@/components/customer-account-navigation": { CustomerAccountNavigation: "nav" },
+      "@/components/customer-account-shell": { CustomerAccountShell: "shell" },
+      "@/components/muse-awning": { MuseAwning: "awning" },
       "@/lib/customer-registration": { validateCustomerProfile }, "./profile-form": { ProfileForm: "profile-form" },
     }
     vm.runInNewContext(output, { module: loaded, exports: loaded.exports, require: name => { assert.ok(name in mocks, name); return mocks[name] } })

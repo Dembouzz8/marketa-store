@@ -5,6 +5,7 @@ import { bodyFont, displayFont } from "@/lib/muse-fonts"
 import "../muse.css"
 import "../muse-onboarding.css"
 import "../muse-commerce.css"
+import "../muse-account.css"
 
 export default function StoreLayout({
   children,

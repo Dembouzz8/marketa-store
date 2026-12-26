@@ -409,6 +409,17 @@ implemented customer routes are:
 - `/account/auth/recovery/confirm`
 - `/account/password/reset`
 
+The account overview, profile, orders and addresses share responsive Muse
+navigation: a desktop sidebar and sticky mobile tabs. The overview shows
+current customer profile and email-confirmation state, actual order and saved
+address counts, recent orders and the default address where present. The
+navbar greeting and successful sign-in welcome use the current authenticated
+profile's first name for presentation only; missing names use generic copy.
+The signed-in account dropdown contains Your account and Sign out, while the
+signed-out dropdown contains Sign in and Create account. Sign-out requires
+confirmation and retains the local basket. Successful sign-in continuation and
+close actions honor validated storefront, checkout and account destinations.
+
 Customer profile data is stored in `public.customer_profiles`, separately from
 Auth metadata. A complete checkout profile requires `full_name` and `phone`.
 New customer registration captures both fields. Validated registration metadata
@@ -460,9 +471,13 @@ are not matched or claimed by email.
 ### Customer order history
 
 `/account/orders` shows only the authenticated customer's orders, newest
-first, with pagination. Each summary includes the order ID, placed date,
-status, total, item quantity, and a safe product preview with a
-`Product unavailable` fallback.
+first. It loads the authorized dataset in bounded server pages, then applies
+search, status filtering and pagination to that dataset in the browser. Each
+summary includes the order ID, placed date, status, total, item quantity, and
+a safe product preview with a `Product unavailable` fallback. Expandable
+details show vendor grouping and purchased item snapshots where those fields
+are available in the existing authorized projection. Historical delivery
+addresses are not present in that projection and are not shown.
 
 The customer order-detail route `/account/orders/[id]` is deferred and must
 not be treated as implemented.
