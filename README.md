@@ -1,6 +1,6 @@
 # Marketa Storefront
 
-Marketa is a premium multi-vendor marketplace storefront for Nigerian vendors. It lists active products from Supabase, lets shoppers filter categories, review a persisted multi-vendor basket at `/cart`, and submit checkout payloads to a Supabase Edge Function.
+Marketa is a premium multi-vendor marketplace storefront for Nigerian vendors. It lists active products from Supabase, lets shoppers filter categories, review a persisted multi-vendor basket at `/cart`, and submit checkout payloads to a Supabase Edge Function. The Muse public storefront includes an editorial About page at `/about`.
 
 ## Tech Stack
 
@@ -53,7 +53,8 @@ settlement, and initialized-attempt recovery remain unverified in production
 by owner acceptance. Earlier browser scenarios and full-system backup recovery
 also retain the limits recorded in [CODEX_HANDOFF.md](docs/CODEX_HANDOFF.md).
 This release does not complete payout hardening, n8n delivery and scheduler
-work, deferred order operations, or the paused homepage redesign. See
+work, or deferred order operations. The storefront redesign is awaiting
+production approval. See
 [STOREFRONT_V2.md](STOREFRONT_V2.md) for the feature contract.
 
 ## Getting Started

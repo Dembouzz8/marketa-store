@@ -63,8 +63,8 @@ live initialized-attempt recovery. The partial browser scenarios and bounded
 backup/isolation limits remain in
 [CODEX_HANDOFF.md](docs/CODEX_HANDOFF.md); none is claimed passed by activation.
 Payouts, n8n notification delivery and scheduling, deferred order operations,
-the homepage redesign, and unrelated enhancements retain their own backlog
-and status.
+and unrelated enhancements retain their own backlog and status. The Muse
+storefront redesign awaits production approval.
 
 ---
 
@@ -328,28 +328,22 @@ navigate to a vendor application page.
 
 ## 9. About page
 
-Create an About page at:
-
-`/about`
-
-It should explain:
-
-- What Marketa is
-- The problem Marketa solves
-- Marketa’s focus on Nigerian buyers and vendors
-- Vendor verification
-- Secure payments
-- Customer protection
-- Marketa’s mission
-
-Avoid unsupported claims and invented business statistics.
+The `/about` page uses the approved Muse editorial layout: Bricolage Grotesque
+headings, Public Sans body text, green and marigold accents, restrained market
+awning motif, and no hero or promotional statistics. It explains Marketa's
+multi-vendor basket and Paystack checkout, why the marketplace exists, its
+vision, shopping steps and values. Seller location is described as available
+when provided. Its closing links lead to `/products` and `/sell-with-us`.
 
 ---
 
 ## 10. Footer
 
 Every footer link must work or be removed until its destination
-exists.
+exists. The Muse footer links to `/about` under About and uses only
+implemented public, account and vendor destinations. Public loading, error
+and unavailable-product/store states use the same Muse type and colours;
+retry and browse actions retain their existing behaviour.
 
 Suggested groups:
 

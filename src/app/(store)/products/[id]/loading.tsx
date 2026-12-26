@@ -1,10 +1,11 @@
 import { Skeleton } from "@/components/ui/skeleton"
+import { MuseAwning } from "@/components/muse-awning"
 
 export default function ProductDetailLoading() {
   return (
-    <main className="bg-white py-8 sm:py-12 lg:py-16">
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <Skeleton className="mb-7 h-11 w-36" />
+    <main className="muse-rd5-loading bg-white py-8 sm:py-12 lg:py-16" aria-busy="true" aria-label="Loading product">
+      <div className="muse-wrap">
+        <MuseAwning /><Skeleton className="rd5-loading-block mb-7 h-11 w-36 rounded-full" />
         <div className="grid gap-8 lg:grid-cols-2 lg:gap-12">
           <div className="space-y-4">
             <Skeleton className="h-[clamp(20rem,75vw,40rem)] w-full rounded-xl lg:h-[min(70vh,40rem)]" />

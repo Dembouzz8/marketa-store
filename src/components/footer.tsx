@@ -15,6 +15,9 @@ const columns = [
     { href: "/sell-with-us", label: "Sell on Marketa" }, { href: "/sell-with-us/apply", label: "Apply to sell" },
     { href: "/vendor/login", label: "Vendor login" },
   ] },
+  { title: "About", links: [
+    { href: "/about", label: "About Marketa" }, { href: "/#how", label: "How it works" },
+  ] },
 ]
 
 export function Footer() {
