@@ -10,6 +10,8 @@
 .muse-account-menu .muse-account-signout {display:flex;align-items:center;gap:10px;width:100%;padding:11px 12px;border-radius:10px;color:var(--muse-ink);font-size:14px;font-weight:600;text-align:left;}
 .muse-account-menu .muse-account-signout:hover,.muse-account-menu .muse-account-signout:focus-visible {background:var(--muse-surface);}
 .muse-account-loading {display:block;padding:12px;color:var(--muse-muted);font-size:14px;}
+.muse-account-greeting-loading {display:block;width:66px;height:12px;border-radius:999px;background:currentColor;opacity:.3;animation:rd41-greeting-pulse 1.1s ease-in-out infinite alternate;}
+@keyframes rd41-greeting-pulse {to {opacity:.12;}}
 .rd41-account {--ink:#1c231e;--body:#3d4540;--muted:#5f6a63;--brand:#033e19;--green:#0e6b3a;--gold:#f2b705;--hairline:#dde2dd;min-height:75svh;background:linear-gradient(180deg,#f4f8f2 0,#fff 340px);color:var(--body);font-family:var(--font-muse-body),system-ui,sans-serif;}
 .rd41-account-wrap {width:min(1232px,100%);margin-inline:auto;padding:38px 26px 84px;}
 .rd41-account :is(h1,h2,h3) {font-family:var(--font-muse-display),system-ui,sans-serif;font-weight:800;letter-spacing:-.025em;color:var(--ink);}
@@ -127,13 +129,31 @@
 .rd41-detail-toggle {display:inline-flex;align-items:center;gap:5px;margin-top:20px;color:var(--green);font-size:14px;font-weight:700;}
 .rd41-detail-toggle[aria-expanded="true"] svg {transform:rotate(180deg);}
 .rd41-order-details {display:grid;gap:18px;margin-top:18px;padding-top:18px;border-top:1px solid #eaedea;}
-.rd41-order-details h3 {margin-bottom:9px;color:var(--green);font-size:14px;}
-.rd41-order-line {display:flex;align-items:start;gap:12px;padding:10px 0;}
-.rd41-order-product-icon {display:grid;place-items:center;flex:none;width:42px;height:42px;border-radius:10px;background:#e9f3ec;color:var(--green);}
+.rd41-order-details h3 {color:inherit;font-size:15px;}
+.rd41-vendor-group,.rd41-delivery-payment {overflow:hidden;border:1px solid var(--hairline);border-radius:17px;background:#fff;}
+.rd41-vendor-head {position:relative;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:18px 20px 23px;background:var(--brand);color:#fff;}
+.rd41-vendor-head::after {content:"";position:absolute;bottom:-1px;left:0;right:0;height:9px;background:radial-gradient(circle at 8px 0,transparent 7px,#fff 8px) 0 0/16px 9px repeat-x;}
+.rd41-vendor-head h3 {display:flex;align-items:center;gap:9px;min-width:0;overflow-wrap:anywhere;}
+.rd41-vendor-head h3 svg {flex:none;color:var(--gold);}
+.rd41-vendor-head>span {color:#c9e5d1;font-size:13px;white-space:nowrap;}
+.rd41-vendor-head>span b {margin-left:5px;color:#fff;font-size:15px;}
+.rd41-vendor-lines {padding:4px 20px;}
+.rd41-order-line {display:flex;align-items:center;gap:13px;padding:15px 0;}
+.rd41-order-line+.rd41-order-line {border-top:1px solid #eaedea;}
+.rd41-order-line>img,.rd41-order-product-icon {display:grid;place-items:center;flex:none;width:48px;height:48px;border-radius:10px;background:#e9f3ec;color:var(--green);object-fit:cover;}
 .rd41-order-line>div {flex:1;min-width:0;}
 .rd41-order-line b,.rd41-order-line small {display:block;}
-.rd41-order-line b,.rd41-order-line strong {color:var(--ink);font-size:14px;}
+.rd41-order-line b,.rd41-order-line strong {color:var(--ink);font-size:14px;overflow-wrap:anywhere;}
 .rd41-order-line small {margin-top:3px;color:var(--muted);font-size:12.5px;}
+.rd41-order-line strong {flex:none;text-align:right;}
+.rd41-delivery-payment {padding:20px;}
+.rd41-delivery-payment h3 {margin-bottom:15px;}
+.rd41-detail-row {display:flex;gap:12px;align-items:flex-start;padding:11px 0;}
+.rd41-detail-row+.rd41-detail-row {border-top:1px solid #eaedea;}
+.rd41-detail-row>span {display:grid;place-items:center;flex:none;width:36px;height:36px;border-radius:9px;background:#e9f3ec;color:var(--green);}
+.rd41-detail-row>div {min-width:0;}
+.rd41-detail-row b {color:var(--ink);font-size:13px;overflow-wrap:anywhere;}
+.rd41-detail-row p {margin-top:3px;color:var(--muted);font-size:13px;line-height:1.5;overflow-wrap:anywhere;}
 .rd41-pagination {display:flex;justify-content:center;align-items:center;gap:12px;margin-top:24px;font-size:14px;}
 .rd41-pagination button {display:grid;place-items:center;width:44px;height:44px;border:1.5px solid var(--hairline);border-radius:50%;background:#fff;}
 .rd41-pagination button:disabled {opacity:.4;cursor:not-allowed;}

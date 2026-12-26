@@ -17,6 +17,7 @@ const CUSTOMER_ORDER_FIELDS = `
   currency,
   financial_contract_version,
   created_at,
+  shipping_address,
   order_items (
     id,
     product_id,
@@ -131,7 +132,22 @@ export type CustomerOrder = {
   currency: string | null
   financial_contract_version: number | null
   created_at: string | null
+  shipping_address: ShippingAddress | null
   order_items: CustomerOrderItem[]
+}
+
+// Call only with orders returned by the authenticated customer-history loader.
+// The page receives business names, never vendor contact or account fields.
+export async function getCustomerOrderVendorNames(orders: CustomerOrder[]): Promise<Record<string, string>> {
+  const vendorIds = [...new Set(orders.flatMap((order) => order.order_items.map((item) => item.vendor_id)))]
+  const names: Record<string, string> = {}
+  for (let offset = 0; offset < vendorIds.length; offset += 100) {
+    try {
+      const { data } = await supabaseAdmin.from("vendors").select("id, name").in("id", vendorIds.slice(offset, offset + 100))
+      for (const row of data ?? []) if (typeof row.name === "string" && row.name.trim()) names[row.id] = row.name.trim()
+    } catch { /* Missing metadata is displayed as unavailable. */ }
+  }
+  return names
 }
 
 export type VendorProduct = {
@@ -271,6 +287,7 @@ function customerOrder(value: unknown): CustomerOrder | null {
         ? row.financial_contract_version
         : null,
     created_at: nullableString(row.created_at),
+    shipping_address: shippingAddress(row.shipping_address),
     order_items: items as CustomerOrderItem[],
   }
 }

@@ -6,7 +6,7 @@ import { ArrowRight, ChevronDown, Search, ShoppingBag, Store, Tag, UserRound, X 
 import { type FormEvent, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 
 import { createSupabaseBrowserClient } from "@/lib/supabase-browser"
-import { customerFirstName } from "@/lib/customer-name"
+import { forgetCustomerFirstName, loadCustomerFirstName } from "@/lib/customer-profile-name"
 import { CustomerSignOut } from "@/components/customer-sign-out"
 import { getCartHydrationSnapshot, getServerCartHydrationSnapshot, subscribeToCartHydration, useCartStore } from "@/lib/store"
 
@@ -23,6 +23,7 @@ export function Navbar() {
   const menuRef = useRef<HTMLDivElement>(null)
   const accountButtonRef = useRef<HTMLButtonElement>(null)
   const identityEpoch = useRef(0)
+  const currentUserId = useRef<string | null>(null)
   const totalItems = useCartStore((state) => state.totalItems())
   const hasHydratedCart = useSyncExternalStore(subscribeToCartHydration, getCartHydrationSnapshot, getServerCartHydrationSnapshot)
 
@@ -35,33 +36,39 @@ export function Navbar() {
 
   useEffect(() => {
     let active = true
-    const refreshIdentity = async () => {
+    const refreshIdentity = async (forceProfile = false) => {
       const epoch = ++identityEpoch.current
-      setAccount({ phase: "loading", firstName: null })
       try {
         const { data: { user }, error } = await supabase.auth.getUser()
         if (!active || epoch !== identityEpoch.current) return
-        if (error || !user) { setAccount({ phase: "signed-out", firstName: null }); return }
-        const { data: profile } = await supabase.from("customer_profiles").select("full_name").eq("user_id", user.id).maybeSingle()
+        if (error || !user) { currentUserId.current = null; setAccount({ phase: "signed-out", firstName: null }); return }
+        if (currentUserId.current !== user.id) setAccount({ phase: "loading", firstName: null })
+        currentUserId.current = user.id
+        const firstName = await loadCustomerFirstName(supabase, user.id, forceProfile)
         if (!active || epoch !== identityEpoch.current) return
-        setAccount({ phase: "signed-in", firstName: customerFirstName(profile?.full_name) })
+        setAccount({ phase: "signed-in", firstName })
       } catch {
-        if (active && epoch === identityEpoch.current) setAccount({ phase: "signed-out", firstName: null })
+        if (active && epoch === identityEpoch.current) setAccount((previous) => currentUserId.current ? previous.phase === "signed-in" ? previous : { phase: "signed-in", firstName: null } : { phase: "signed-out", firstName: null })
       }
     }
     void refreshIdentity()
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((event) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       if (event === "SIGNED_OUT") {
         ++identityEpoch.current
+        if (currentUserId.current) forgetCustomerFirstName(currentUserId.current)
+        currentUserId.current = null
         setAccount({ phase: "signed-out", firstName: null })
         setAccountOpen(false)
-      } else if (event === "SIGNED_IN" || event === "USER_UPDATED" || event === "INITIAL_SESSION") {
-        ++identityEpoch.current
-        setAccount({ phase: "loading", firstName: null })
-        window.setTimeout(() => { if (active) void refreshIdentity() }, 0)
+      } else if (event === "SIGNED_IN" || event === "USER_UPDATED") {
+        if (event === "SIGNED_IN" && session?.user.id === currentUserId.current) return
+        if (session?.user.id !== currentUserId.current) {
+          currentUserId.current = null
+          setAccount({ phase: "loading", firstName: null })
+        }
+        window.setTimeout(() => { if (active) void refreshIdentity(event === "USER_UPDATED") }, 0)
       }
     })
-    const onProfileUpdate = () => { void refreshIdentity() }
+    const onProfileUpdate = () => { void refreshIdentity(true) }
     window.addEventListener("marketa:profile-updated", onProfileUpdate)
     return () => { active = false; subscription.unsubscribe(); window.removeEventListener("marketa:profile-updated", onProfileUpdate) }
   }, [supabase])
@@ -106,7 +113,7 @@ export function Navbar() {
         <button type="button" className="muse-nav-icon muse-mobile-search" aria-label={searchOpen ? "Close search" : "Open search"} aria-expanded={searchOpen} aria-controls="muse-header-search" onClick={() => setSearchOpen((value) => !value)}>{searchOpen ? <X size={20} /> : <Search size={20} />}</button>
         <div className="muse-account-wrap" ref={menuRef}>
           <button ref={accountButtonRef} type="button" className="muse-account-button" aria-label={account.phase === "signed-in" && account.firstName ? `Account menu, Hi, ${account.firstName}` : "Account menu"} aria-expanded={accountOpen} aria-controls="muse-account-menu" onClick={() => setAccountOpen((value) => !value)}>
-            <UserRound size={21} /><span className="muse-account-greeting">{account.phase === "signed-in" && account.firstName ? `Hi, ${account.firstName}` : "My account"}</span><ChevronDown size={15} aria-hidden="true" />
+            <UserRound size={21} /><span className="muse-account-greeting">{account.phase === "loading" ? <span className="muse-account-greeting-loading" role="status" aria-label="Loading account" /> : account.phase === "signed-in" && account.firstName ? `Hi, ${account.firstName}` : "My account"}</span><ChevronDown size={15} aria-hidden="true" />
           </button>
           {accountOpen && <div id="muse-account-menu" className="muse-account-menu">
             {account.phase === "signed-in" ? <><Link href="/account" onClick={() => setAccountOpen(false)}>Your account<ArrowRight size={16} /></Link><CustomerSignOut className="muse-account-signout" /></> : account.phase === "signed-out" ? <><Link className="muse-account-primary" href="/account/login" onClick={() => setAccountOpen(false)}>Sign in<ArrowRight size={16} /></Link><Link href="/account/register" onClick={() => setAccountOpen(false)}>Create account<ArrowRight size={16} /></Link></> : <span className="muse-account-loading" role="status">Checking account...</span>}

@@ -12,7 +12,7 @@ import { MusePasswordInput } from "@/components/muse-password-input"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { createSupabaseBrowserClient } from "@/lib/supabase-browser"
-import { customerFirstName } from "@/lib/customer-name"
+import { loadCustomerFirstName } from "@/lib/customer-profile-name"
 import { customerAuthReturn } from "@/lib/customer-auth-return"
 
 type LoginErrors = Partial<Record<"email" | "password" | "form", string>>
@@ -80,8 +80,11 @@ function CustomerLoginForm() {
       }
 
       if (isVendorOnboarding) { window.location.assign(destination); return }
-      const { data: profile } = await supabase.from("customer_profiles").select("full_name").eq("user_id", data.user.id).maybeSingle()
-      setWelcomeName(customerFirstName(profile?.full_name))
+      try {
+        setWelcomeName(await loadCustomerFirstName(supabase, data.user.id))
+      } catch {
+        setWelcomeName(null)
+      }
     } catch {
       setErrors({
         form: "We couldn't sign you in right now. Please try again.",

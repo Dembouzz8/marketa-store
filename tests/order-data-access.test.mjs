@@ -74,6 +74,7 @@ function customerOrder(overrides = {}) {
     currency: "NGN",
     financial_contract_version: 2,
     created_at: "2026-11-13T08:00:00Z",
+    shipping_address: { address: "1 Historical Street", city: "Lagos", state: "Lagos" },
     payment_ref: "internal-payment-reference",
     idempotency_key: "internal-idempotency-key",
     checkout_attempt_id: ids.otherOrder,
@@ -260,6 +261,7 @@ test("customer history binds the verified identity and strips fee and internal f
   const result = await access.getCustomerOrderHistory({ page: 1, pageSize: 20 })
   assert.equal(result.ok, true)
   assert.equal(result.data.orders[0].order_items[0].gross_amount_kobo, "20000")
+  assert.deepEqual(result.data.orders[0].shipping_address, { address: "1 Historical Street", city: "Lagos", state: "Lagos" })
   const serialized = JSON.stringify(result.data)
   for (const forbidden of [
     "platform_fee_bps",
@@ -278,6 +280,7 @@ test("customer history binds the verified identity and strips fee and internal f
     { kind: "eq", column: "customer_id", value: ids.customerA },
   ])
   assert.doesNotMatch(query.fields, /platform_fee|vendor_net|payment_ref|idempotency/u)
+  assert.match(query.fields, /shipping_address/u)
 })
 
 test("customer B cannot select customer A through caller-controlled input", async () => {

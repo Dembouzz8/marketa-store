@@ -475,9 +475,13 @@ first. It loads the authorized dataset in bounded server pages, then applies
 search, status filtering and pagination to that dataset in the browser. Each
 summary includes the order ID, placed date, status, total, item quantity, and
 a safe product preview with a `Product unavailable` fallback. Expandable
-details show vendor grouping and purchased item snapshots where those fields
-are available in the existing authorized projection. Historical delivery
-addresses are not present in that projection and are not shown.
+details show vendor business names resolved from only the vendors on the
+customer's authorized orders, vendor subtotals and purchased item financial
+and variant snapshots. Available active product names/images supplement the
+historical lines. The owner-scoped order projection includes its stored
+shipping-address snapshot; a missing address is labeled unavailable. Payment
+method and outcome are not exposed by that projection and are not inferred
+from the order status.
 
 The customer order-detail route `/account/orders/[id]` is deferred and must
 not be treated as implemented.

@@ -233,6 +233,10 @@ are not claimed by email. The account order-history page loads the authorized
 dataset in bounded pages and offers client-side search, status filters,
 pagination and expandable details from stored order-item snapshots. A separate
 customer order-detail route at `/account/orders/[id]` remains deferred.
+Expanded details resolve vendor business names only for vendors present on the
+customer's authorized orders and show historical vendor/line subtotals and the
+order's stored shipping address when available. Payment method/outcome and
+unavailable historical product metadata are not invented.
 
 Customers manage saved addresses at `/account/addresses`, including create,
 edit, delete and default selection, with at most one default address. Checkout
