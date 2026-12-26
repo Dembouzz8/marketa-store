@@ -119,8 +119,9 @@ test("static: additive transactional migration pins the complete accepted VP-C1 
 })
 
 test("static: complete replacement body hash and unchanged protected regions", () => {
-  assert.equal(md5(newBody), "292af55f49e0d4b4b17ca5a18fb0c32d")
-  assert.match(postcondition, /292af55f49e0d4b4b17ca5a18fb0c32d/u)
+  // VP-F5B's accepted CASE-parenthesis correction changed the constructor body hash.
+  assert.equal(md5(newBody), "485917ffd73f9c65c09a407b48d22887")
+  assert.match(postcondition, /485917ffd73f9c65c09a407b48d22887/u)
   for (const [start, end] of [
     ["  perform vendor.id\n", "  for item_record in\n"],
     ["      if product_record.variant_mode = 'size' then\n", "      effective_unit_price := coalesce(\n"],
@@ -145,7 +146,10 @@ test("static: complete replacement body hash and unchanged protected regions", (
   const restored = "    where pg_catalog.jsonb_typeof(item.value) is distinct from 'object'\n      or not (item.value ?& array['product_id', 'quantity']::text[])"
   assert.equal(newBody.split(before).length, 2)
   const reconstructedC2 = newBody.replace(stagedObjectCheck, "").replace(before, restored)
-  assert.equal(md5(reconstructedC2), "51a2650076594e1a7b12520c2ea3b701")
+  // Undo only that correction to verify the historical C2 reconstruction fingerprint.
+  const historicalC2 = reconstructedC2.replace("is distinct from (case when pricing_aware then 1 else 0 end)", "is distinct from case when pricing_aware then 1 else 0 end")
+  assert.notEqual(historicalC2, reconstructedC2)
+  assert.equal(md5(historicalC2), "51a2650076594e1a7b12520c2ea3b701")
 })
 
 test("static: reviewed input is bounded before bigint conversion and mixed lines fail", () => {

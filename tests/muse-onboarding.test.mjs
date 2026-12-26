@@ -25,6 +25,8 @@ function harness(file, options = {}) {
   let cursor = 0
   const mocks = {
     "@/lib/customer-registration": loadLibrary("customer-registration"),
+    "@/lib/customer-auth-return": loadLibrary("customer-auth-return"),
+    "@/lib/customer-profile-name": { loadCustomerFirstName: async () => "Fixture" },
     "@/lib/password-strength": loadLibrary("password-strength"),
     "@/lib/storefront": { STORE_CATEGORIES: loadLibrary("storefront").STORE_CATEGORIES },
     "react/jsx-runtime": runtime,
@@ -39,7 +41,7 @@ function harness(file, options = {}) {
     "@/components/muse-password-input": { MusePasswordInput: "input" },
     "@/components/muse-auth-shell": { MuseAuthShell: "shell", MuseAuthNavigation: "nav" },
     "@/lib/supabase-browser": { createSupabaseBrowserClient: () => ({ auth: {
-      signInWithPassword: async payload => { calls.push(payload); return options.result ?? { error: null } },
+      signInWithPassword: async payload => { calls.push(payload); return options.result ?? { data: { user: { id: "fixture-user" }, session: {} }, error: null } },
       signUp: async payload => { calls.push(payload); return options.result ?? { data: { session: null }, error: null } },
     } }) },
     "@/lib/supabase": { supabase: { rpc: async (...args) => { calls.push(args); return options.result ?? { data: [{ outcome: "submitted", application_id: "fixture-id" }], error: null } } } },
@@ -70,13 +72,19 @@ const register = "src/app/(store)/account/register/page.tsx"
 const application = "src/app/(store)/sell-with-us/apply/application-form.tsx"
 
 test("customer login validates, normalizes identity, and preserves checkout/vendor destinations", async () => {
-  for (const [query, destination] of [["checkout=1", "/"], ["vendor_onboarding=1", "/vendor/onboarding"]]) {
+  for (const [query, destination] of [["checkout=1", "/cart"], ["vendor_onboarding=1", "/vendor/onboarding"]]) {
     const h = harness(login, { query })
     await h.submit(); assert.equal(h.calls.length, 0)
     assert.ok(all(h.render(), n => n.props["aria-invalid"] === true).length >= 2)
     h.change("email", "  FIXTURE@example.test "); h.change("password", "secret-fixture")
     await h.submit()
     assert.equal(h.calls[0].email, "fixture@example.test")
+    if (query === "checkout=1") {
+      assert.deepEqual(h.redirects, [])
+      const continueButton = all(h.render(), n => n.type === "button" && n.props.className === "rd41-primary-button")[0]
+      assert.ok(continueButton)
+      continueButton.props.onClick()
+    }
     assert.deepEqual(h.redirects, [destination])
   }
 })

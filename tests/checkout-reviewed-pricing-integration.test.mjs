@@ -360,10 +360,11 @@ test("already_constructed and ambiguous database outcomes use the same stored-li
 })
 
 test("protected pricing migrations and payment surfaces remain unchanged", () => {
+  // The VP-F5B pre-application corrections are part of the reviewed 3b081c4 release.
   const hashes = new Map([
     ["supabase/migrations/20261208134322_add_variant_price_overrides.sql", "81f7fe75093548cfb3673a101b238772b31ff93f0b75729a0d50a837893a52ba"],
     ["supabase/migrations/20261208155223_add_trusted_variant_effective_pricing.sql", "f7c94781d2f5359bf558471c9616604646c70d0a9617fa868c0df790c164275f"],
-    ["supabase/migrations/20261208202113_add_trusted_checkout_reviewed_price_protection.sql", "605584430aed21d3ede3372e438db3b246010cabd5976581cb35cfc7044e09c7"],
+    ["supabase/migrations/20261208202113_add_trusted_checkout_reviewed_price_protection.sql", "fceb3efed3937a604001b97e5f46b134c0b725dd6a277058d321d33c93159a32"],
   ])
   for (const [file, expected] of hashes) assert.equal(createHash("sha256")
     .update(fs.readFileSync(path.join(root, file))).digest("hex"), expected)

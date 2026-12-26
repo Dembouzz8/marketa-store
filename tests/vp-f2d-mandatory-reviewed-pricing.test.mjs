@@ -27,8 +27,9 @@ const guard = `  -- Existing attempts and orphan orders have already been reconc
 `
 
 test("VP-F2D source has exactly one constructor body hunk and immutable predecessor", () => {
-  assert.equal(md5(oldBody), "292af55f49e0d4b4b17ca5a18fb0c32d")
-  assert.equal(md5(newBody), "37dcb4b00cd78f62db1727326135d25f")
+  // The VP-F5B CASE correction was accepted in both migration bodies before application.
+  assert.equal(md5(oldBody), "485917ffd73f9c65c09a407b48d22887")
+  assert.equal(md5(newBody), "6deaafa130934222bb382654f2b6c32b")
   assert.equal(newBody.split(guard).length, 2)
   assert.equal(newBody.replace(guard, ""), oldBody)
   assert.equal((migration.match(/create or replace function public\.construct_trusted_checkout_order\(/gu) ?? []).length, 1)
@@ -50,8 +51,8 @@ test("VP-F2D guard follows replay and orphan reconciliation, before first constr
 
 test("VP-F2D migration fails closed on predecessor, security, and financial drift", () => {
   assert.match(migration, /begin;\nset transaction isolation level repeatable read;\nset local lock_timeout = '10s';\nset local statement_timeout = '120s';/u)
-  assert.match(migration, /md5\(pg_catalog\.replace\(constructor_record\.prosrc[\s\S]*?'292af55f49e0d4b4b17ca5a18fb0c32d'/u)
-  assert.match(migration, /is distinct from '37dcb4b00cd78f62db1727326135d25f'/u)
+  assert.match(migration, /md5\(pg_catalog\.replace\(constructor_record\.prosrc[\s\S]*?'485917ffd73f9c65c09a407b48d22887'/u)
+  assert.match(migration, /is distinct from '6deaafa130934222bb382654f2b6c32b'/u)
   for (const fragment of ["owner_name is distinct from 'postgres'", "prosecdef is distinct from true",
     "array['search_path=\"\"']::text[]", "provolatile is distinct from 'v'",
     "checkout_attempts_reviewed_version_immutable", "orders_financial_snapshot_bundle_check",

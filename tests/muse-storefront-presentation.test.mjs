@@ -28,12 +28,12 @@ function loadPage(currentVendor) {
       isUuid: value => /^[0-9a-f-]{36}$/u.test(value),
     },
   }
-  const module = { exports: {} }
-  vm.runInNewContext(output, { module, exports: module.exports, require(name) {
+  const loaded = { exports: {} }
+  vm.runInNewContext(output, { module: loaded, exports: loaded.exports, require(name) {
     if (!(name in mocks)) throw new Error(`Unexpected module ${name}`)
     return mocks[name]
   } })
-  return module.exports.default
+  return loaded.exports.default
 }
 
 function text(tree) {

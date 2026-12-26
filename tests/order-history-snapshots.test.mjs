@@ -440,6 +440,7 @@ test("24. accepted D4 checkpoint blobs retain their recorded bytes", () => {
 })
 
 test("25. accepted reviewed checkout handler remains byte-identical", () => {
+  // VP-F5A.1 added the accepted pause gate before the 3b081c4 release.
   const file = "supabase/functions/handle-checkout/index.ts"
   const actual = crypto
     .createHash("sha256")
@@ -447,7 +448,7 @@ test("25. accepted reviewed checkout handler remains byte-identical", () => {
     .digest("hex")
   assert.equal(
     actual,
-    "89df81715c8514a8e409a8544b4641dac96151b9e37a7fdc2abb8bb5e4cef9d2",
+    "c7df456d2e741d98e559a7327b95bed440b9c896e6d55aec2b02073aa7fbb53a",
     file
   )
 })

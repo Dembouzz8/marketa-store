@@ -227,11 +227,13 @@ test("replacement is a one-field change to the full latest RPC body", () => {
 })
 
 test("accepted sources, signatures, and dormant authority remain protected", () => {
+  // VP-F5B corrected the migration before application; VP-F5A.1 added the accepted checkout pause gate.
+  // These are the byte hashes in the reviewed 3b081c4 release and its unchanged descendants.
   const hashes = [
     ["supabase/migrations/20261208134322_add_variant_price_overrides.sql", "81f7fe75093548cfb3673a101b238772b31ff93f0b75729a0d50a837893a52ba"],
     ["supabase/migrations/20261208155223_add_trusted_variant_effective_pricing.sql", "f7c94781d2f5359bf558471c9616604646c70d0a9617fa868c0df790c164275f"],
-    ["supabase/migrations/20261208202113_add_trusted_checkout_reviewed_price_protection.sql", "605584430aed21d3ede3372e438db3b246010cabd5976581cb35cfc7044e09c7"],
-    ["supabase/functions/handle-checkout/index.ts", "89df81715c8514a8e409a8544b4641dac96151b9e37a7fdc2abb8bb5e4cef9d2"],
+    ["supabase/migrations/20261208202113_add_trusted_checkout_reviewed_price_protection.sql", "fceb3efed3937a604001b97e5f46b134c0b725dd6a277058d321d33c93159a32"],
+    ["supabase/functions/handle-checkout/index.ts", "c7df456d2e741d98e559a7327b95bed440b9c896e6d55aec2b02073aa7fbb53a"],
   ]
   for (const [file, hash] of hashes) {
     assert.equal(createHash("sha256").update(fs.readFileSync(file)).digest("hex"), hash)
