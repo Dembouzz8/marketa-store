@@ -283,8 +283,9 @@
 .muse-wordmark small { display: block; margin-top: 4px; color: rgba(255,255,255,.75); font: 600 9.5px var(--font-muse-body), sans-serif; letter-spacing: .18em; text-transform: uppercase; }
 .muse-header-solid .muse-wordmark small { color: var(--muse-muted); }
 .muse-nav-search { display: flex; flex: 1; align-items: center; min-width: 0; max-width: 520px; margin-inline: auto; padding: 5px 5px 5px 18px; border: 1.5px solid transparent; border-radius: 999px; background: #fff; box-shadow: var(--muse-shadow); }
-.muse-nav-search:focus-within { border-color: var(--muse-marigold); box-shadow: 0 0 0 4px hsl(44 95% 48% / .25); }
+.muse-nav-search:focus-within { box-shadow: 0 0 0 3px hsl(145 45% 30% / .14), var(--muse-shadow); }
 .muse-nav-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--muse-ink); font-size: 15px; }
+.muse-storefront .muse-nav-search :is(input, .muse-search-submit):focus-visible { outline: none; }
 .muse-nav-search input::placeholder { color: var(--muse-muted); }
 .muse-search-submit { display: grid; flex: none; width: 40px; height: 40px; place-items: center; border-radius: 50%; background: var(--muse-brand-500); color: #fff; }
 .muse-search-submit:disabled { opacity: .75; }
